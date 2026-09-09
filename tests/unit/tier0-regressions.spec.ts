@@ -383,6 +383,26 @@ describe('Prompt assembly regressions', () => {
         publishedAt: '2024-01-01',
     };
 
+    it('strips active content the model injects into the note body', () => {
+        const hostile = [
+            '## Executive Summary',
+            '',
+            '<script>alert(1)</script>',
+            '<iframe src="https://evil.example/embed"></iframe>',
+            '[click me](javascript:alert(1))',
+            '',
+            'Body text survives.',
+        ].join('\n');
+
+        const note = service.processAIResponse(hostile, 'Groq', 'test-model', 'quick-notes', metaData, VIDEO_URL);
+
+        expect(note).not.toContain('<script');
+        expect(note).not.toContain('evil.example');
+        expect(note).not.toContain('javascript:');
+        expect(note).toContain('Body text survives.');
+        expect(note).toContain('click me');
+    });
+
     it('prepends the deterministic header to content that opens with a `---` horizontal rule', () => {
         const note = service.processAIResponse(
             '---\n\n## Executive Summary\n\nBody text',

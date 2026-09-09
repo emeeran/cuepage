@@ -157,7 +157,7 @@ refuses to publish unless the tag, `package.json` and `manifest.json` versions a
 
 ## Testing
 
-Jest + ts-jest + jsdom. **20 suites, 466 tests** (snapshot of `npx jest` on 2026-09-09 —
+Jest + ts-jest + jsdom. **22 suites, 474 tests** (snapshot of `npx jest` on 2026-09-09 —
 re-run it for the current count before quoting it; a parallel agent may be adding specs).
 
 - `tests/unit/pipeline.spec.ts` (38) — `processYouTubeVideo` end-to-end, incl. aggregate
@@ -209,6 +209,14 @@ Still untested when you touch them: `settings-tab.ts` and the `video-data.ts` me
   (the validator has a `live` pattern — the extension still normalises to `watch?v=` for the
   other shapes), any-provider validation, the truncation-copy figures, and the extension
   observer lifecycle.
+- `preferMultimodal` and the never-dispatched multimodal path were REMOVED (2026-09-09):
+  Gemini's real video handling lives in `createRequestBody` (fileData + capability check)
+  and never consulted the toggle. Settings-tab and modal now have smoke suites
+  (`tests/unit/settings-tab.spec.ts`, `tests/unit/components/youtube-url-modal.spec.ts`)
+  against the functional Obsidian mock (Setting/components build real DOM and wire
+  onChange; Modal lifecycle methods are prototype-based). `processAIResponse` strips
+  `<script>`/`<iframe>` blocks and `javascript:`/`data:text/html` link destinations from
+  model output (prompt-injection hardening).
 - The `yt-dlp` transcript fallback is strictly opt-in (`enableYtDlpFallback`, default off,
   desktop-only) and shells out to `settings.ytDlpPath` (default `yt-dlp` on PATH) with an
   argument array — video ids are pattern-gated before any spawn. yt-dlp exits non-zero when

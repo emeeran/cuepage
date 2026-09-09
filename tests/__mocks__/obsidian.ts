@@ -712,11 +712,21 @@ export class MockModal {
     contentEl: HTMLElement;
     titleEl: HTMLElement;
     shouldRestoreSelection = true;
-    onOpen: () => void = () => {};
-    onClose: () => void = () => {};
+    // Prototype methods — instance fields here would shadow a subclass's own
+    // onOpen/onClose implementations (real Obsidian uses prototype methods).
+    onOpen(): void {}
+    onClose(): void {}
+
+    scope: { register: ReturnType<typeof jest.fn>; unregister: ReturnType<typeof jest.fn> };
 
     constructor(app?: MockApp) {
         this.app = app ?? new MockApp();
+        // Obsidian's modal keymap scope — component code registers Enter/Escape
+        // handlers on it during onOpen.
+        this.scope = {
+            register: jest.fn(),
+            unregister: jest.fn(),
+        };
         this.containerEl = document.createElement('div');
         this.modalEl = document.createElement('div');
         this.contentEl = document.createElement('div');
@@ -746,7 +756,15 @@ export class MockModal {
 export const Modal = MockModal;
 
 export class MockPluginSettingTab {
-    display = jest.fn();
+    containerEl: HTMLElement;
+
+    constructor(_app?: unknown, _plugin?: unknown) {
+        this.containerEl = document.createElement('div');
+    }
+
+    // Prototype method — an instance field here would shadow the subclass's
+    // real display() implementation.
+    display(): void {}
 }
 
 export const PluginSettingTab = MockPluginSettingTab;
@@ -831,10 +849,19 @@ export class MockTextFieldComponent {
     constructor() {
         this.inputEl = document.createElement('input');
     }
-    setValue = jest.fn().mockReturnThis();
-    getValue = jest.fn().mockReturnValue('');
-    setPlaceholder = jest.fn().mockReturnThis();
-    onChange = jest.fn().mockReturnThis();
+    setValue = jest.fn((value: string) => {
+        this.inputEl.value = value;
+        return this;
+    });
+    getValue = jest.fn(() => this.inputEl.value);
+    setPlaceholder = jest.fn((placeholder: string) => {
+        this.inputEl.placeholder = placeholder;
+        return this;
+    });
+    onChange = jest.fn((handler: (value: string) => unknown) => {
+        this.inputEl.addEventListener('change', () => handler(this.inputEl.value));
+        return this;
+    });
 }
 
 export const TextComponent = MockTextFieldComponent;
@@ -844,27 +871,116 @@ export class MockButtonComponent {
     constructor() {
         this.buttonEl = document.createElement('button');
     }
-    setButtonText = jest.fn().mockReturnThis();
+    setButtonText = jest.fn((text: string) => {
+        this.buttonEl.textContent = text;
+        return this;
+    });
     setDisabled = jest.fn().mockReturnThis();
     setTooltip = jest.fn().mockReturnThis();
-    onClick = jest.fn().mockReturnThis();
+    onClick = jest.fn((handler: (event: MouseEvent) => unknown) => {
+        this.buttonEl.addEventListener('click', event => handler(event as MouseEvent));
+        return this;
+    });
     setClass = jest.fn().mockReturnThis();
     setCta = jest.fn().mockReturnThis();
 }
 
 export const ButtonComponent = MockButtonComponent;
 
+export class MockExtraButtonComponent {
+    extraSettingsEl: HTMLButtonElement;
+    constructor() {
+        this.extraSettingsEl = document.createElement('button');
+    }
+    setIcon = jest.fn().mockReturnThis();
+    setTooltip = jest.fn().mockReturnThis();
+    onClick = jest.fn((handler: (event: MouseEvent) => unknown) => {
+        this.extraSettingsEl.addEventListener('click', event => handler(event as MouseEvent));
+        return this;
+    });
+}
+
 export class MockSetting {
-    constructor(public containerEl?: HTMLElement) {}
-    setName = jest.fn().mockReturnThis();
-    setDesc = jest.fn().mockReturnThis();
+    settingEl: HTMLElement;
+    nameEl: HTMLElement;
+    descEl: HTMLElement;
+    controlEl: HTMLElement;
+
+    constructor(public containerEl?: HTMLElement) {
+        // Functional stand-in: real DOM so specs can assert on rendered
+        // settings, with the control components' onChange handlers actually
+        // wired to their elements.
+        this.settingEl = document.createElement('div');
+        this.settingEl.className = 'setting-item';
+        this.nameEl = document.createElement('div');
+        this.nameEl.className = 'setting-item-name';
+        this.descEl = document.createElement('div');
+        this.descEl.className = 'setting-item-description';
+        this.controlEl = document.createElement('div');
+        this.controlEl.className = 'setting-item-control';
+        this.settingEl.append(this.nameEl, this.descEl, this.controlEl);
+        this.containerEl?.appendChild(this.settingEl);
+    }
+    setName = jest.fn((name: string | DocumentFragment) => {
+        this.nameEl.textContent = typeof name === 'string' ? name : '';
+        return this;
+    });
+    setDesc = jest.fn((desc: string | DocumentFragment) => {
+        this.descEl.textContent = typeof desc === 'string' ? desc : '';
+        return this;
+    });
     setClass = jest.fn().mockReturnThis();
-    addText = jest.fn().mockReturnValue(new MockTextFieldComponent());
-    addButton = jest.fn().mockReturnValue(new MockButtonComponent());
-    addToggle = jest.fn().mockReturnThis();
-    addDropdown = jest.fn().mockReturnThis();
+    addText = jest.fn((cb?: (component: MockTextFieldComponent) => unknown) => {
+        const component = new MockTextFieldComponent();
+        this.controlEl.appendChild(component.inputEl);
+        component.onChange = jest.fn((handler: (value: string) => unknown) => {
+            component.inputEl.addEventListener('change', () => handler(component.inputEl.value));
+            return component;
+        });
+        cb?.(component);
+        return this;
+    });
+    addButton = jest.fn((cb?: (component: MockButtonComponent) => unknown) => {
+        const component = new MockButtonComponent();
+        this.controlEl.appendChild(component.buttonEl);
+        component.onClick = jest.fn((handler: (event: MouseEvent) => unknown) => {
+            component.buttonEl.addEventListener('click', event => handler(event as MouseEvent));
+            return component;
+        });
+        cb?.(component);
+        return this;
+    });
+    addToggle = jest.fn((cb?: (component: MockToggleComponent) => unknown) => {
+        const component = new MockToggleComponent();
+        this.controlEl.appendChild(component.toggleEl);
+        component.onChange = jest.fn((handler: (value: boolean) => unknown) => {
+            component.toggleEl.addEventListener('change', () => handler(component.toggleEl.checked));
+            return component;
+        });
+        cb?.(component);
+        return this;
+    });
+    addDropdown = jest.fn((cb?: (component: MockDropdownComponent) => unknown) => {
+        const component = new MockDropdownComponent();
+        this.controlEl.appendChild(component.selectEl);
+        component.onChange = jest.fn((handler: (value: string) => unknown) => {
+            component.selectEl.addEventListener('change', () => handler(component.selectEl.value));
+            return component;
+        });
+        cb?.(component);
+        return this;
+    });
     addSlider = jest.fn().mockReturnThis();
-    addExtraButton = jest.fn().mockReturnThis();
+    addExtraButton = jest.fn((cb?: (component: MockExtraButtonComponent) => unknown) => {
+        const component = new MockExtraButtonComponent();
+        this.controlEl.appendChild(component.extraSettingsEl);
+        component.onClick = jest.fn((handler: (event: MouseEvent) => unknown) => {
+            component.extraSettingsEl.addEventListener('click', event => handler(event as MouseEvent));
+            return component;
+        });
+        cb?.(component);
+        return this;
+    });
     addTextArea = jest.fn().mockReturnThis();
 }
 
@@ -885,9 +1001,15 @@ export class MockToggleComponent {
         this.toggleEl = document.createElement('input');
         this.toggleEl.type = 'checkbox';
     }
-    setValue = jest.fn().mockReturnThis();
-    getValue = jest.fn().mockReturnValue(false);
-    onChange = jest.fn().mockReturnThis();
+    setValue = jest.fn((value: boolean) => {
+        this.toggleEl.checked = value;
+        return this;
+    });
+    getValue = jest.fn(() => this.toggleEl.checked);
+    onChange = jest.fn((handler: (value: boolean) => unknown) => {
+        this.toggleEl.addEventListener('change', () => handler(this.toggleEl.checked));
+        return this;
+    });
 }
 
 export const ToggleComponent = MockToggleComponent;
@@ -904,6 +1026,78 @@ export class MockDropdownComponent {
 }
 
 export const DropdownComponent = MockDropdownComponent;
+
+/* ------------------------------------------------------------------ *
+ * Obsidian's HTMLElement augmentations (createDiv/createEl/empty/…),
+ * implemented over jsdom so component code renders real DOM in specs.
+ * ------------------------------------------------------------------ */
+if (typeof HTMLElement !== 'undefined') {
+    const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+    if (!proto.createDiv) {
+        proto.createDiv = function (this: HTMLElement, cls?: string) {
+            const el = document.createElement('div');
+            if (cls) el.className = cls;
+            this.appendChild(el);
+            return el;
+        };
+    }
+    if (!proto.createSpan) {
+        proto.createSpan = function (this: HTMLElement, cls?: string) {
+            const el = document.createElement('span');
+            if (cls) el.className = cls;
+            this.appendChild(el);
+            return el;
+        };
+    }
+    if (!proto.createEl) {
+        proto.createEl = function (
+            this: HTMLElement,
+            tag: string,
+            opts?: { cls?: string; text?: string; type?: string; attr?: Record<string, string> },
+        ) {
+            const el = document.createElement(tag);
+            if (opts?.cls) el.className = opts.cls;
+            if (opts?.text) el.textContent = opts.text;
+            if (opts?.type) (el as HTMLInputElement).type = opts.type;
+            for (const [key, value] of Object.entries(opts?.attr ?? {})) el.setAttribute(key, value);
+            this.appendChild(el);
+            return el;
+        };
+    }
+    if (!proto.empty) {
+        proto.empty = function (this: HTMLElement) {
+            while (this.firstChild) this.removeChild(this.firstChild);
+        };
+    }
+    if (!proto.addClass) {
+        proto.addClass = function (this: HTMLElement, cls: string) {
+            cls.split(/\s+/)
+                .filter(Boolean)
+                .forEach(c => this.classList.add(c));
+            return this;
+        };
+    }
+    if (!proto.removeClass) {
+        proto.removeClass = function (this: HTMLElement, cls: string) {
+            cls.split(/\s+/)
+                .filter(Boolean)
+                .forEach(c => this.classList.remove(c));
+            return this;
+        };
+    }
+    if (!proto.appendText) {
+        proto.appendText = function (this: HTMLElement, text: string) {
+            this.appendChild(document.createTextNode(text));
+            return this;
+        };
+    }
+    if (!proto.setText) {
+        proto.setText = function (this: HTMLElement, text: string) {
+            this.textContent = text;
+            return this;
+        };
+    }
+}
 
 /* ------------------------------------------------------------------ *
  * Misc API surface

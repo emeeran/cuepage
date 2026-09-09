@@ -490,6 +490,23 @@ export class AIPromptService implements PromptService {
     }
 
     /**
+     * Neutralize active content in model-generated markdown. The model's reply
+     * is untrusted text that becomes a vault note, so `<script>`/`<iframe>`
+     * blocks and `javascript:`/`data:text/html` link destinations are removed
+     * outright — no legitimate note body needs them, and the deterministic
+     * embed/Source blocks are added afterwards from known-good values.
+     */
+    private sanitizeGeneratedBody(body: string): string {
+        return body
+            .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
+            .replace(/<script\b[^>]*\/?>/gi, '')
+            .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/gi, '')
+            .replace(/<iframe\b[^>]*\/?>/gi, '')
+            .replace(/\[([^\]]*)\]\(\s*javascript:[^)]*\)/gi, '$1')
+            .replace(/\[([^\]]*)\]\(\s*data:text\/html[^)]*\)/gi, '$1');
+    }
+
+    /**
      * Single-pass placeholder replacement using a map
      */
     private replacePlaceholders(template: string, replacements: Readonly<Record<string, string>>): string {
@@ -531,6 +548,9 @@ export class AIPromptService implements PromptService {
             [PLACEHOLDERS.AI_PROVIDER]: providerValue,
             [PLACEHOLDERS.AI_MODEL]: modelValue,
         });
+
+        // The body is model output — untrusted by definition.
+        updatedContent = this.sanitizeGeneratedBody(updatedContent);
 
         // Deterministic note header: frontmatter + embed (+ thumbnail for
         // long-form formats). Skipped when the content already carries

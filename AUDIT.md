@@ -789,3 +789,22 @@ Tier 1 + Tier 2 of the scoping review executed. 20 suites / 466 tests green.
 Still open (unchanged, by decision): settings-tab/modal component suites (Tier 3),
 `preferMultimodal` wire-or-remove, prompt-injection hardening, double entity-decode,
 MemoryCache by-reference returns.
+
+---
+
+## Tier-3 resolution (2026-09-09 night, branch fix/audit-remediation)
+
+- **Settings-tab + modal smoke suites added** (the Tier-3 test lift, scoped to behaviors):
+  the functional Obsidian mock now renders Settings (name/desc/control DOM, wired
+  onChange) and wires Modal lifecycle dispatch. settings-tab.spec pins masked-key display,
+  the mask-never-committed guard, and Clear Keys persistence; youtube-url-modal.spec pins
+  the dropdown being built from the configured provider list (Hugging Face included) and
+  the Gemini default. Upgrading the mock surfaced and fixed two mock-vs-API gaps (Setting
+  never invoked callbacks; Modal lifecycle as instance fields shadowed subclass methods).
+- **`preferMultimodal` resolved by removal** — the toggle, the settings field, and the
+  never-dispatched `processWithImage`/`processImages` path (−82 lines). Gemini's real
+  video handling in `createRequestBody` was always the live path.
+- **Prompt-injection hardening** — `processAIResponse` now strips `<script>`/`<iframe>`
+  blocks and `javascript:`/`data:text/html` link destinations from model output
+  (`sanitizeGeneratedBody`, tier0 regression test). Link text survives; destinations do
+  not. Residual risk (model text forging non-active markdown) is documented, inherent.

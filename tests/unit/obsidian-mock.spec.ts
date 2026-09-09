@@ -350,6 +350,9 @@ describe('obsidian mock — UI primitives', () => {
 
         const opened = jest.fn();
         const closed = jest.fn();
+        // Assign on the instance: with lifecycle methods now on the mock's
+        // prototype (so subclasses can override them), an instance assignment
+        // still takes precedence.
         modal.onOpen = opened;
         modal.onClose = closed;
         modal.open();
@@ -380,15 +383,29 @@ describe('obsidian mock — UI primitives', () => {
     });
 
     it('builds Setting components fluently', () => {
-        const setting = new Setting(document.createElement('div'));
+        const container = document.createElement('div');
+        const setting = new Setting(container) as unknown as {
+            setName: (name: string) => unknown;
+            setDesc: (desc: string) => unknown;
+            addText: (cb: (component: { inputEl: HTMLInputElement }) => void) => unknown;
+            addButton: (cb: (component: { buttonEl: HTMLButtonElement }) => void) => unknown;
+        };
+        // Real Obsidian returns the Setting itself and hands each component to
+        // the callback — the mock now honors that contract.
         expect(setting.setName('Provider')).toBe(setting);
         expect(setting.setDesc('Pick a provider')).toBe(setting);
-        expect((setting.addText(() => undefined) as unknown as { inputEl: HTMLElement }).inputEl).toBeInstanceOf(
-            HTMLInputElement,
-        );
-        expect((setting.addButton(() => undefined) as unknown as { buttonEl: HTMLElement }).buttonEl).toBeInstanceOf(
-            HTMLButtonElement,
-        );
+
+        let text: { inputEl: HTMLInputElement } | undefined;
+        expect(setting.addText(component => (text = component))).toBe(setting);
+        expect(text?.inputEl).toBeInstanceOf(HTMLInputElement);
+
+        let button: { buttonEl: HTMLButtonElement } | undefined;
+        expect(setting.addButton(component => (button = component))).toBe(setting);
+        expect(button?.buttonEl).toBeInstanceOf(HTMLButtonElement);
+
+        // The built components land in the setting's DOM, inside the parent.
+        expect(container.querySelector('.setting-item-name')?.textContent).toBe('Provider');
+        expect(container.querySelector('.setting-item')?.querySelector('input')).toBe(text?.inputEl);
     });
 
     it('exposes the desktop Platform defaults', () => {
