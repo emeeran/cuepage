@@ -56,6 +56,53 @@ describe('YouTubeTranscriptService.fetchTranscriptOutcome', () => {
         fetchCaptionContent.mockResolvedValue(CAPTION_XML);
     });
 
+    it('recovers an empty web caption payload through the innertube VR client', async () => {
+        // Web track URLs get refused with an empty 200; the VR client still serves.
+        fetchCaptionContent.mockResolvedValueOnce('');
+        fetchInnertubePlayerResponse.mockResolvedValue(captionsResponse('https://caption/vr') as never);
+        fetchCaptionContent.mockResolvedValueOnce(
+            '<?xml version="1.0" encoding="utf-8"?><timedtext format="3"><body>' +
+                '<p t="1360" d="1680">recovered words</p></body></timedtext>',
+        );
+        fetchPlayerResponse.mockResolvedValue(captionsResponse() as never);
+
+        const outcome = await service.fetchTranscriptOutcome(VIDEO_ID);
+
+        expect(outcome.ok).toBe(true);
+        if (outcome.ok) {
+            expect(outcome.transcript.segments).toEqual([{ text: 'recovered words', start: 1.36, duration: 1.68 }]);
+            expect(fetchCaptionContent.mock.calls[1]?.[0]).toBe('https://caption/vr');
+        }
+    });
+
+    it('classifies a malformed caption payload as unknown — after the VR recovery also fails', async () => {
+        fetchCaptionContent.mockResolvedValue('<html><body>consent wall</body></html>');
+        fetchInnertubePlayerResponse.mockResolvedValue({ playabilityStatus: { status: 'OK' } });
+        fetchPlayerResponse.mockResolvedValue(captionsResponse() as never);
+
+        const outcome = await service.fetchTranscriptOutcome(VIDEO_ID);
+
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) {
+            expect(outcome.reason).toBe('unknown');
+            expect(outcome.message).not.toContain('no captions');
+        }
+    });
+
+    it('reports an empty caption payload distinctly when VR recovery finds no tracks', async () => {
+        fetchCaptionContent.mockResolvedValue('');
+        fetchInnertubePlayerResponse.mockResolvedValue({ playabilityStatus: { status: 'OK' } });
+        fetchPlayerResponse.mockResolvedValue(captionsResponse() as never);
+
+        const outcome = await service.fetchTranscriptOutcome(VIDEO_ID);
+
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) {
+            expect(outcome.reason).toBe('unknown');
+            expect(outcome.message).toContain('empty response');
+        }
+    });
+
     it('returns fullText, language, and the ASR flag on success', async () => {
         fetchPlayerResponse.mockResolvedValue(captionsResponse() as never);
 

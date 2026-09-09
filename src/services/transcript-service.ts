@@ -316,14 +316,41 @@ export class YouTubeTranscriptService {
             return { ok: false, reason: 'network', message: errorMessage(error) };
         }
 
-        let transcript: TranscriptResult;
+        const emptyPayload = !xml.trim();
+        let transcript: TranscriptResult | null = null;
+        let parseFailed = false;
         try {
             transcript = this.parseXMLTranscript(xml, track.languageCode || 'en', track.kind === 'asr');
         } catch (error) {
+            parseFailed = true;
             logger.warn('Transcript: caption payload was not parseable XML', 'Transcript', {
                 videoId,
                 error: error instanceof Error ? error.message : String(error),
             });
+        }
+
+        // An empty or unparseable payload means YouTube refused the anonymous
+        // download (web track URLs now demand a proof-of-origin token). The
+        // ANDROID_VR innertube client's track URLs still serve content — retry
+        // the whole download through it before giving up.
+        if (parseFailed || emptyPayload || !transcript || transcript.segments.length === 0) {
+            const recovered = await this.recoverCaptionTrackViaInnertube(videoId, language, signal);
+            if (recovered && recovered.segments.length > 0) {
+                return { ok: true, transcript: recovered };
+            }
+        }
+
+        if (emptyPayload) {
+            logger.warn('Transcript: YouTube served an empty caption payload', 'Transcript', { videoId });
+            return {
+                ok: false,
+                reason: 'unknown',
+                message:
+                    'YouTube refused to serve this caption track (empty response — it now requires a proof-of-origin token for anonymous downloads).',
+            };
+        }
+
+        if (!transcript) {
             return {
                 ok: false,
                 reason: 'unknown',
@@ -375,6 +402,41 @@ export class YouTubeTranscriptService {
         return fallback;
     }
 
+    /**
+     * Second-chance caption source: the ANDROID_VR innertube client's track
+     * URLs still serve content where the web watch-page track URLs are
+     * refused. Returns null on any failure — the caller keeps its typed
+     * outcome in that case.
+     */
+    private async recoverCaptionTrackViaInnertube(
+        videoId: string,
+        language: string | undefined,
+        signal?: AbortSignal,
+    ): Promise<TranscriptResult | null> {
+        try {
+            const playerResponse = await fetchInnertubePlayerResponse(videoId);
+            const tracks = extractCaptionTracks(playerResponse);
+            const track = selectCaptionTrack(tracks, language) ?? tracks[0];
+            if (!track?.baseUrl) {
+                logger.info('Transcript: innertube recovery found no caption tracks', 'Transcript', { videoId });
+                return null;
+            }
+            const xml = await fetchCaptionContent(track.baseUrl, signal);
+            if (!xml.trim()) return null;
+            logger.info('Transcript: recovered caption track via innertube VR client', 'Transcript', {
+                videoId,
+                language: track.languageCode,
+            });
+            return this.parseXMLTranscript(xml, track.languageCode || 'en', track.kind === 'asr');
+        } catch (error) {
+            logger.warn('Transcript: innertube caption recovery failed', 'Transcript', {
+                videoId,
+                error: error instanceof Error ? error.message : String(error),
+            });
+            return null;
+        }
+    }
+
     /** POST YouTube's innertube player API for this video; null on any failure. */
     private async requestInnertubePlayer(videoId: string): Promise<unknown> {
         try {
@@ -403,9 +465,19 @@ export class YouTubeTranscriptService {
         if (xmlDoc.getElementsByTagName('parsererror').length > 0) {
             throw new Error('caption payload is not well-formed XML');
         }
+        // `<html>` parses as perfectly valid XML — an error page that happens
+        // to be well-formed must still not pass as a caption document.
+        const root = xmlDoc.documentElement?.tagName ?? '';
+        if (root !== 'transcript' && root !== 'timedtext') {
+            throw new Error(`caption payload has unexpected root <${root || 'none'}>`);
+        }
 
+        // Three timedtext shapes: `<text start="" dur="">` (legacy web),
+        // `<p t="" d="">` (ANDROID_VR / format=3, times in milliseconds),
+        // and `<t ...>` (short-attribute legacy).
         const textElements = xmlDoc.getElementsByTagName('text');
-        const elements = textElements.length > 0 ? textElements : xmlDoc.getElementsByTagName('t');
+        const pElements = textElements.length > 0 ? textElements : xmlDoc.getElementsByTagName('p');
+        const elements = pElements.length > 0 ? pElements : xmlDoc.getElementsByTagName('t');
 
         const segments: TranscriptSegment[] = [];
 
@@ -414,8 +486,12 @@ export class YouTubeTranscriptService {
             if (!element) continue;
             const raw = element.textContent ?? '';
             const text = decodeEntities(raw).replace(/\s+/g, ' ').trim();
-            const start = parseFloat(element.getAttribute('start') ?? element.getAttribute('s') ?? '0');
-            const duration = parseFloat(element.getAttribute('dur') ?? element.getAttribute('d') ?? '0');
+            const secondsAttr = element.getAttribute('start') ?? element.getAttribute('s');
+            const msAttr = secondsAttr === null ? element.getAttribute('t') : null;
+            const isMilliseconds = secondsAttr === null && msAttr !== null;
+            const divisor = isMilliseconds ? 1000 : 1;
+            const start = parseFloat(secondsAttr ?? msAttr ?? '0' ?? '0') / divisor;
+            const duration = parseFloat(element.getAttribute('dur') ?? element.getAttribute('d') ?? '0') / divisor;
 
             if (text) {
                 segments.push({ text, start, duration });

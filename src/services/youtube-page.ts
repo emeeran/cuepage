@@ -339,13 +339,18 @@ const INNERTUBE_PLAYER_ENDPOINT = 'https://www.youtube.com/youtubei/v1/player';
  * comes, bump INNERTUBE_ANDROID_CLIENT_VERSION — the warn log in
  * fetchInnertubePlayerResponse makes the degradation visible in the console.
  */
-const INNERTUBE_ANDROID_CLIENT_VERSION = '19.09.37';
-const INNERTUBE_ANDROID_CONTEXT = {
+const INNERTUBE_CLIENT_NAME = 'ANDROID_VR';
+const INNERTUBE_CLIENT_VERSION = '1.60.19';
+const INNERTUBE_CLIENT_USER_AGENT = 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L) gzip';
+const INNERTUBE_CLIENT_CONTEXT = {
     context: {
         client: {
-            clientName: 'ANDROID',
-            clientVersion: INNERTUBE_ANDROID_CLIENT_VERSION,
-            androidSdkVersion: 30,
+            clientName: INNERTUBE_CLIENT_NAME,
+            clientVersion: INNERTUBE_CLIENT_VERSION,
+            deviceMake: 'Oculus',
+            deviceModel: 'Quest 3',
+            osName: 'Android',
+            osVersion: '12L',
             hl: 'en',
             gl: 'US',
         },
@@ -367,10 +372,10 @@ export async function fetchInnertubePlayerResponse(videoId: string): Promise<unk
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip',
+                'User-Agent': INNERTUBE_CLIENT_USER_AGENT,
             },
             body: JSON.stringify({
-                ...INNERTUBE_ANDROID_CONTEXT,
+                ...INNERTUBE_CLIENT_CONTEXT,
                 videoId,
             }),
         }),
