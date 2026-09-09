@@ -295,9 +295,16 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         const actualKey = this.secureConfig.getApiKey(opts.key);
         input.value = actualKey ? this.secureConfig.getMaskedApiKey(opts.key) : '';
         input.addEventListener('change', async () => {
-            await this.updateSetting(opts.key, input.value.trim());
+            const value = input.value.trim();
+            // The field is pre-filled with the masked key. HF/OpenRouter/Ollama
+            // have no strict key pattern to reject a mask, so a partial edit
+            // would otherwise commit the mask as the real credential.
+            if (value && this.secureConfig.isMaskedValue(value)) {
+                return;
+            }
+            await this.updateSetting(opts.key, value);
             // Update dot
-            const nowHasKey = Boolean(input.value.trim());
+            const nowHasKey = Boolean(value);
             dot.className = `${CSS_PREFIX}-api-dot ${nowHasKey ? 'has-key' : 'no-key'}`;
         });
 

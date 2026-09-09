@@ -230,6 +230,33 @@ describe('SecureConfigService — set / get / clear lifecycle', () => {
         }
     });
 
+    it('does not corrupt an opaque base64-shaped key during migration', () => {
+        // A real Ollama-style token that merely happens to be valid base64 used
+        // to be XOR-"de-obfuscated" into printable garbage and written back.
+        const opaque = btoa('opaque-token-bytes!!');
+        const settings = baseSettings({ ollamaApiKey: opaque });
+
+        expect(new SecureConfigService(settings).getApiKey('ollamaApiKey')).toBe(opaque);
+        expect(SecureConfigService.migrateApiKeys(settings)).toBe(false);
+        expect(settings.ollamaApiKey).toBe(opaque);
+    });
+
+    it('still resolves a genuine legacy-obfuscated key with a known prefix', () => {
+        // legacyObfuscate mirrors the old XOR scheme; the decoded value starts
+        // with the field's known prefix, so migration must keep working.
+        const settings = baseSettings({ geminiApiKey: legacyObfuscate('AIzaSyA1234567890abcdefghijklmnopqrstuv') });
+
+        expect(SecureConfigService.migrateApiKeys(settings)).toBe(true);
+        expect(settings.geminiApiKey).toBe('AIzaSyA1234567890abcdefghijklmnopqrstuv');
+    });
+
+    it('recognizes masked strings as non-credentials', () => {
+        const svc = new SecureConfigService(baseSettings());
+
+        expect(svc.isMaskedValue('hf_AbCdEf**…**wXyZ')).toBe(true);
+        expect(svc.isMaskedValue('hf_AbCdEf1234567890')).toBe(false);
+    });
+
     it('round-trips obfuscateKey as identity (keys are stored in plaintext)', () => {
         const svc = new SecureConfigService(baseSettings());
         // The public write path returns the value unchanged.

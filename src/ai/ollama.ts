@@ -293,7 +293,9 @@ export class OllamaProvider extends BaseAIProvider {
         const headers: Record<string, string> = {
             'Content-Type': 'application/json',
         };
-        if (this.apiKey) {
+        // The Ollama Cloud key must only ride on requests to the real cloud
+        // host — never to whatever arbitrary endpoint happens to be configured.
+        if (this.apiKey && this.isCloudEndpoint) {
             headers['Authorization'] = `Bearer ${this.apiKey}`;
         }
         return headers;

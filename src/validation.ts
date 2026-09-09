@@ -185,6 +185,12 @@ export class ValidationUtils {
      * issues opaque tokens), so no format check is possible — any non-empty
      * value is accepted.
      */
+    /** Known key prefixes for a provider field — null when the provider issues
+     * opaque tokens with no stable prefix (no format check is possible). */
+    static prefixesFor(field: ApiKeyField): string[] | null {
+        return this.KEY_FORMATS[field].prefixes;
+    }
+
     private static readonly KEY_FORMATS: Record<ApiKeyField, { label: string; prefixes: string[] | null }> = {
         geminiApiKey: { label: 'Gemini', prefixes: ['AIza'] },
         groqApiKey: { label: 'Groq', prefixes: ['gsk_'] },

@@ -1,4 +1,5 @@
 import { YouTubePluginSettings } from './types';
+import { API_KEY_FIELDS, ValidationUtils } from './validation';
 
 /**
  * Secure configuration service for API key management
@@ -285,7 +286,10 @@ export class SecureConfigService {
      * always treated as plaintext (never de-obfuscated), which guarantees we
      * can never corrupt a real key.
      */
-    private static readonly KNOWN_KEY_PREFIXES = ['AIza', 'gsk_', 'sk-or-v1-', 'hf_', 'sk-', 'ollama-'];
+    /** Derived from the single source of truth in validation.ts — never hand-edited. */
+    private static readonly KNOWN_KEY_PREFIXES = API_KEY_FIELDS.flatMap(
+        field => ValidationUtils.prefixesFor(field) ?? [],
+    );
 
     /**
      * Heuristic: does this value look like a real (plaintext) API key?
@@ -327,8 +331,14 @@ export class SecureConfigService {
         }
 
         // Otherwise attempt legacy de-obfuscation (values written by old versions).
+        // Only accept the decode when it yields this field's known key shape: a
+        // real key that merely happens to be base64-shaped (opaque Ollama
+        // tokens, say) would otherwise XOR-decode to printable garbage and get
+        // written back over the working credential. Opaque-prefix providers
+        // (Ollama) are never de-obfuscated at all, for the same reason.
         const deobfuscated = this.keyStorage.deobfuscateKey(rawKey);
-        if (deobfuscated && SecureConfigService.isLikelyPlaintextKey(deobfuscated)) {
+        const prefixes = ValidationUtils.prefixesFor(keyType);
+        if (deobfuscated && prefixes?.some(prefix => deobfuscated.startsWith(prefix))) {
             return deobfuscated;
         }
 
@@ -378,6 +388,14 @@ export class SecureConfigService {
     /**
      * Get masked API key for UI display
      */
+    /**
+     * True when the value looks like the masked form of a key — such a string
+     * can never be a real credential, so edits producing one are no-ops.
+     */
+    isMaskedValue(value: string): boolean {
+        return this.validator.isMasked(value);
+    }
+
     getMaskedApiKey(keyType: ApiKeyName): string {
         const rawKey = this.getApiKey(keyType);
 
