@@ -19,6 +19,10 @@ export interface YouTubePluginSettings {
     performanceMode: PerformanceMode;
     enableAutoFallback: boolean;
     preferMultimodal: boolean;
+    /** Opt-in: shell out to a locally installed yt-dlp when native caption paths fail. */
+    enableYtDlpFallback: boolean;
+    /** Binary name or absolute path for the yt-dlp fallback. */
+    ytDlpPath: string;
     /** Preferred transcript language code (e.g. "en", "es"). Blank = auto (English fallback). */
     transcriptLanguage?: string;
     /** Per-format user prompt overrides. Key = OutputFormat. Empty/absent = built-in template. */

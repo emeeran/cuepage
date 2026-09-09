@@ -76,6 +76,10 @@ refuses a second concurrent modal.
 - `src/services/youtube-page.ts` — proxy-free watch-page fetch + brace-balanced
   `ytInitialPlayerResponse` parser (shared by transcript + metadata), and the innertube
   ANDROID fallback used for age-restricted videos (15s timeout).
+- `src/services/ytdlp-transcript.ts` — opt-in last-resort transcript source shelling out to a
+  locally installed `yt-dlp` (desktop-only, argument-array spawn, id-gated, opt-in via
+  `enableYtDlpFallback`); wired into `fetchTranscriptOutcome` after native paths fail with
+  unknown/no-captions/network.
 - `src/services/transcript-service.ts` — `fetchTranscriptOutcome`: caption-track selection,
   playability classification, timedtext parsing (both `<text>` and `<t>` shapes), a
   150k-char source ceiling, and the innertube retry for restricted videos.
@@ -153,7 +157,7 @@ refuses to publish unless the tag, `package.json` and `manifest.json` versions a
 
 ## Testing
 
-Jest + ts-jest + jsdom. **18 suites, 442 tests** (snapshot of `npx jest` on 2026-09-09 —
+Jest + ts-jest + jsdom. **19 suites, 454 tests** (snapshot of `npx jest` on 2026-09-09 —
 re-run it for the current count before quoting it; a parallel agent may be adding specs).
 
 - `tests/unit/pipeline.spec.ts` (38) — `processYouTubeVideo` end-to-end, incl. aggregate
@@ -205,6 +209,10 @@ Still untested when you touch them: `settings-tab.ts` and the `video-data.ts` me
   (the validator has a `live` pattern — the extension still normalises to `watch?v=` for the
   other shapes), any-provider validation, the truncation-copy figures, and the extension
   observer lifecycle.
+- The `yt-dlp` transcript fallback is strictly opt-in (`enableYtDlpFallback`, default off,
+  desktop-only) and shells out to `settings.ytDlpPath` (default `yt-dlp` on PATH) with an
+  argument array — video ids are pattern-gated before any spawn. yt-dlp exits non-zero when
+  ANY requested track fails, so produced subtitle files are read even after a non-zero exit.
 - The innertube fallback client is pinned as `INNERTUBE_CLIENT_NAME`/`INNERTUBE_CLIENT_VERSION`
   (`ANDROID_VR` 1.60.19) in `src/services/youtube-page.ts` — the old `ANDROID` 19.09.37 client
   started returning HTTP 400 (bumped 2026-09-09). When YouTube retires the VR client too, bump

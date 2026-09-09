@@ -1,0 +1,183 @@
+/**
+ * Unit tests for the opt-in yt-dlp transcript fallback: the security gate on
+ * the video id, the disabled/unavailable short-circuits, json3 parsing, and
+ * abort semantics. child_process/fs are mocked — no real binary runs.
+ */
+
+import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
+import { RequestAbortedError } from '../../../src/services/youtube-page';
+import { YtDlpTranscriptService } from '../../../src/services/ytdlp-transcript';
+
+jest.mock('child_process', () => ({
+    spawn: jest.fn(),
+}));
+jest.mock('fs/promises', () => ({
+    readdir: jest.fn(),
+    readFile: jest.fn(),
+    unlink: jest.fn(),
+}));
+jest.mock(
+    'obsidian',
+    () => ({
+        Platform: { isMobileApp: false },
+        requestUrl: jest.fn(),
+    }),
+    { virtual: true },
+);
+jest.mock('../../../src/services/logger', () => ({
+    logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
+
+import { spawn } from 'child_process';
+import { readdir, readFile, unlink } from 'fs/promises';
+
+const spawnMock = jest.mocked(spawn);
+const readdirMock = jest.mocked(readdir);
+const readFileMock = jest.mocked(readFile);
+const unlinkMock = jest.mocked(unlink);
+
+const JSON3 = JSON.stringify({
+    events: [
+        { tStartMs: 500, dDurationMs: 1200, segs: [{ utf8: 'hello ' }, { utf8: 'world' }] },
+        { tStartMs: 1700, dDurationMs: 800, segs: [{ utf8: 'second line' }] },
+        { segs: [{ utf8: '\n' }] },
+    ],
+});
+
+const enabledSettings = { enableYtDlpFallback: true, ytDlpPath: 'yt-dlp' };
+
+function makeService(settings = enabledSettings): YtDlpTranscriptService {
+    return new YtDlpTranscriptService(() => settings);
+}
+
+describe('YtDlpTranscriptService', () => {
+    /** Queue of spawn outcomes: 'close0' resolves, 'error' emits ENOENT, 'hang' never finishes. */
+    let spawnQueue: Array<'close0' | 'close1' | 'error' | 'hang'>;
+    let kills: number;
+
+    function queueSpawn(...behaviors: Array<'close0' | 'error' | 'hang'>): void {
+        spawnQueue = [...behaviors];
+        (spawnMock as unknown as jest.Mock).mockImplementation(() => {
+            const behavior = spawnQueue.shift() ?? 'close0';
+            const handlers: Record<string, (...args: unknown[]) => void> = {};
+            const child = {
+                on: (event: string, handler: (...args: unknown[]) => void) => {
+                    handlers[event] = handler;
+                },
+                kill: () => {
+                    kills += 1;
+                },
+            };
+            if (behavior === 'close0') setTimeout(() => handlers.close?.(0), 0);
+            if (behavior === 'close1') setTimeout(() => handlers.close?.(1), 0);
+            if (behavior === 'error') setTimeout(() => handlers.error?.(new Error('ENOENT')), 0);
+            // 'hang': neither — the caller must resolve via abort/timeout.
+            return child;
+        });
+    }
+
+    beforeEach(() => {
+        jest.resetAllMocks();
+        kills = 0;
+        readdirMock.mockResolvedValue([] as never);
+        unlinkMock.mockResolvedValue(undefined as never);
+    });
+
+    afterEach(() => {
+        delete (global as { fetch?: unknown }).fetch;
+    });
+
+    it('short-circuits with a typed failure when disabled — and never spawns', async () => {
+        const service = makeService({ enableYtDlpFallback: false, ytDlpPath: 'yt-dlp' });
+
+        const outcome = await service.fetchTranscriptOutcome('dQw4w9WgXcQ');
+
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) expect(outcome.message).toContain('disabled');
+        expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses to run for a video id that fails the 11-character gate', async () => {
+        const service = makeService();
+
+        const outcome = await service.fetchTranscriptOutcome('../../etc/passwd');
+
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) expect(outcome.message).toContain('invalid video id');
+        expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it('reports an unrunnable binary as a typed failure', async () => {
+        queueSpawn('error');
+
+        const outcome = await makeService().fetchTranscriptOutcome('dQw4w9WgXcQ');
+
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) expect(outcome.message).toContain('not runnable');
+    });
+
+    it('parses the json3 output into segments', async () => {
+        queueSpawn('close0', 'close0');
+        readdirMock.mockResolvedValue(['ytdlp-dQw4w9WgXcQ.en.json3'] as never);
+        readFileMock.mockResolvedValue(JSON3 as never);
+        unlinkMock.mockResolvedValue(undefined as never);
+
+        const outcome = await makeService().fetchTranscriptOutcome('dQw4w9WgXcQ', 'en');
+
+        expect(outcome.ok).toBe(true);
+        if (outcome.ok) {
+            expect(outcome.transcript.segments).toEqual([
+                { start: 0.5, duration: 1.2, text: 'hello world' },
+                { start: 1.7, duration: 0.8, text: 'second line' },
+            ]);
+            expect(outcome.transcript.fullText).toBe('hello world second line');
+        }
+        // Temp files are cleaned up best-effort.
+        expect(unlinkMock).toHaveBeenCalled();
+    });
+
+    it('uses a produced subtitle file even when the run exits non-zero', async () => {
+        // yt-dlp exits non-zero when ANY requested track fails — the primary
+        // file may already be on disk.
+        queueSpawn('close0', 'close1');
+        readdirMock.mockResolvedValue(['ytdlp-dQw4w9WgXcQ.en.json3'] as never);
+        readFileMock.mockResolvedValue(JSON3 as never);
+
+        const outcome = await makeService().fetchTranscriptOutcome('dQw4w9WgXcQ', 'en');
+
+        expect(outcome.ok).toBe(true);
+        if (outcome.ok) expect(outcome.transcript.segments.length).toBe(2);
+    });
+
+    it('reports when yt-dlp produced no subtitle file', async () => {
+        queueSpawn('close0');
+        readdirMock.mockResolvedValue([] as never);
+
+        const outcome = await makeService().fetchTranscriptOutcome('dQw4w9WgXcQ');
+
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) expect(outcome.message).toContain('no subtitle file');
+    });
+
+    it('rejects with RequestAbortedError when the caller aborts first', async () => {
+        const controller = new AbortController();
+        controller.abort();
+
+        await expect(makeService().fetchTranscriptOutcome('dQw4w9WgXcQ', 'en', controller.signal)).rejects.toThrow(
+            RequestAbortedError,
+        );
+        expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it('kills the child and rejects when the caller aborts mid-run', async () => {
+        // First spawn (--version) succeeds; the download hangs until the abort.
+        queueSpawn('close0', 'hang');
+        const controller = new AbortController();
+
+        const pending = makeService().fetchTranscriptOutcome('dQw4w9WgXcQ', 'en', controller.signal);
+        controller.abort();
+
+        await expect(pending).rejects.toThrow(RequestAbortedError);
+        expect(kills).toBeGreaterThan(0);
+    });
+});

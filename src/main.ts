@@ -124,7 +124,7 @@ function redactPluginData(data: unknown): Record<string, unknown> {
     };
 }
 
-const DEFAULT_SETTINGS: YouTubePluginSettings = {
+export const DEFAULT_SETTINGS: YouTubePluginSettings = {
     geminiApiKey: '',
     groqApiKey: '',
     ollamaApiKey: '',
@@ -137,6 +137,8 @@ const DEFAULT_SETTINGS: YouTubePluginSettings = {
     performanceMode: 'balanced',
     enableAutoFallback: true,
     preferMultimodal: true,
+    enableYtDlpFallback: false,
+    ytDlpPath: 'yt-dlp',
     transcriptLanguage: '',
     includeTimestamps: true,
     warnOnDuplicates: true,

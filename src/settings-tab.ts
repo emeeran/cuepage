@@ -880,6 +880,8 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 performanceMode: 'balanced',
                 enableAutoFallback: true,
                 preferMultimodal: true,
+                enableYtDlpFallback: false,
+                ytDlpPath: 'yt-dlp',
                 transcriptLanguage: '',
                 customPrompts: {},
                 includeTimestamps: true,

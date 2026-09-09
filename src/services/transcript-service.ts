@@ -18,6 +18,7 @@ import {
     selectCaptionTrack,
 } from './youtube-page';
 import { TranscriptDiskCache } from './transcript-cache';
+import type { YtDlpTranscriptService } from './ytdlp-transcript';
 
 /**
  * YouTube transcript extraction service.
@@ -39,6 +40,8 @@ export interface TranscriptServiceOptions {
     diskCache?: TranscriptDiskCache;
     /** Live settings accessor, so the persist flag is read at call time. */
     getSettings?: () => YouTubePluginSettings | undefined;
+    /** Opt-in yt-dlp fallback for when every native caption path is refused. */
+    ytDlp?: YtDlpTranscriptService;
 }
 
 /** Memory-bound ceiling: stop appending segments past this many characters. */

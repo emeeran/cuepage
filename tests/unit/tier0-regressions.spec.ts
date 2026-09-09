@@ -15,7 +15,7 @@ import { AIService } from '../../src/services/ai-service';
 import * as youtubePage from '../../src/services/youtube-page';
 import { YouTubeVideoService } from '../../src/video-data';
 import { ProcessingHistoryService, withPluginDataLock } from '../../src/services/processing-history';
-import YoutubeClipperPlugin from '../../src/main';
+import YoutubeClipperPlugin, { DEFAULT_SETTINGS } from '../../src/main';
 import { escapeYamlScalar, generateFrontmatter, generateVideoIframe } from '../../src/templates';
 import { AIPromptService } from '../../src/services/prompt-service';
 import type { AIProvider, CacheService, TranscriptSegment, YouTubePluginSettings } from '../../src/types';
@@ -566,6 +566,23 @@ describe('Tier 0 — withPluginDataLock serializes plugin-data writes', () => {
         await expect(first).rejects.toThrow('write failed');
         expect(await second).toBe('recovered');
     });
+
+    it('keeps the mirrored test settings in parity with the shipped defaults', () => {
+        // A missing or changed default in the mirror makes every spec test
+        // against values that no longer ship. `toEqual` catches both.
+        const mirrored = makeTestSettings();
+        // neutralize the one deliberate override in createMockSettings
+        mirrored['geminiApiKey'] = DEFAULT_SETTINGS.geminiApiKey;
+        expect(mirrored).toEqual(DEFAULT_SETTINGS);
+    });
+
+    function makeTestSettings(): Record<string, unknown> {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const { createMockSettings } = require('@tests/utils/test-helpers') as {
+            createMockSettings: (overrides?: Record<string, unknown>) => Record<string, unknown>;
+        };
+        return createMockSettings();
+    }
 
     it('saveSettings does not revert processing history added after plugin load', async () => {
         // `_settings` carries the data.json snapshot taken at load time — if

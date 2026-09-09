@@ -743,3 +743,21 @@ Still open (deliberately): settings-tab/modal component test suites, branch cove
 floors, double entity-decode of literal `\uXXXX` caption sequences, MemoryCache handing
 out references, key-table unification, `preferMultimodal` wire-or-remove, prompt-injection
 inherent risk — see the carried lists above.
+
+---
+
+## Transcript availability addendum (2026-09-09, later)
+
+Live probing confirmed YouTube now returns **empty 200s** for anonymous web timedtext
+downloads (proof-of-origin gating) and has retired the old ANDROID innertube client
+(HTTP 400). Shipped in response:
+
+- The innertube fallback client is now `ANDROID_VR` 1.60.19; caption downloads fall back
+  to its tracks when the web track serves empty/malformed content, and the parser handles
+  the `<p t=… d=…>` (format=3, milliseconds) shape. Per-video bot verdicts
+  (`LOGIN_REQUIRED`) still fail, now with truthful messages.
+- New **opt-in yt-dlp fallback** (`enableYtDlpFallback` + `ytDlpPath`, default off,
+  desktop-only): when native paths fail with unknown/no-captions/network, the plugin shells
+  out to a locally installed yt-dlp (argument-array spawn, id-gated, 90s timeout, abort
+  kills the child, temp files cleaned up). Verified live: the exact generated command
+  downloads a valid json3 transcript. 19 suites / 454 tests.

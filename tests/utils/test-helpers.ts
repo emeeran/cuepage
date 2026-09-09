@@ -21,6 +21,8 @@ const DEFAULT_SETTINGS: YouTubePluginSettings = {
     performanceMode: 'balanced',
     enableAutoFallback: true,
     preferMultimodal: true,
+    enableYtDlpFallback: false,
+    ytDlpPath: 'yt-dlp',
     transcriptLanguage: '',
     includeTimestamps: true,
     warnOnDuplicates: true,
