@@ -24,6 +24,10 @@ import { ProcessingHistoryService, PROCESSING_HISTORY_KEY, withPluginDataLock } 
 import { SecureConfigService } from './secure-config';
 import { MAX_TRANSCRIPT_CHARS } from './services/transcript-service';
 import { Notice, Plugin, TFile } from 'obsidian';
+import { DEFAULT_SETTINGS } from './constants/defaults';
+
+// Re-exported for the settings tab and the test suite's parity guard.
+export { DEFAULT_SETTINGS };
 
 const PLUGIN_PREFIX = 'ytp';
 
@@ -123,30 +127,6 @@ function redactPluginData(data: unknown): Record<string, unknown> {
         otherKeys,
     };
 }
-
-export const DEFAULT_SETTINGS: YouTubePluginSettings = {
-    geminiApiKey: '',
-    groqApiKey: '',
-    ollamaApiKey: '',
-    ollamaEndpoint: 'http://localhost:11434',
-    huggingFaceApiKey: '',
-    openRouterApiKey: '',
-    outputPath: 'YouTube/Processed Videos',
-    useEnvironmentVariables: false,
-    environmentPrefix: 'YTC',
-    performanceMode: 'balanced',
-    enableAutoFallback: true,
-    preferMultimodal: true,
-    enableYtDlpFallback: false,
-    ytDlpPath: 'yt-dlp',
-    transcriptLanguage: '',
-    includeTimestamps: true,
-    warnOnDuplicates: true,
-    persistTranscriptCache: false,
-    customPrompts: {},
-    defaultMaxTokens: 4096,
-    defaultTemperature: 0.5,
-};
 
 export default class YoutubeClipperPlugin extends Plugin {
     private _settings: YouTubePluginSettings = DEFAULT_SETTINGS;

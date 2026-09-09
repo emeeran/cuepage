@@ -1,6 +1,7 @@
 /* eslint-disable max-lines */
 import { SecureConfigService } from './secure-config';
 import { isOllamaCloudEndpoint, resolveOllamaApiBase } from './ai/ollama';
+import { DEFAULT_SETTINGS } from './constants/defaults';
 import { API_KEY_FIELDS, MAX_CUSTOM_PROMPT_LENGTH, ValidationUtils } from './validation';
 import { OutputFormat, YouTubePluginSettings } from './types';
 import { App, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
@@ -17,9 +18,10 @@ const CSS_PREFIX = 'ytc-settings';
 /** Delay before a keystroke in a prompt textarea is persisted to data.json. */
 const PROMPT_SAVE_DEBOUNCE_MS = 500;
 
-const DEFAULT_OUTPUT_PATH = 'YouTube/Processed Videos';
-const DEFAULT_ENV_PREFIX = 'YTC';
-const DEFAULT_OLLAMA_ENDPOINT = 'http://localhost:11434';
+// Derived from the single source of truth — never hand-edit a default here.
+const DEFAULT_OUTPUT_PATH = DEFAULT_SETTINGS.outputPath;
+const DEFAULT_ENV_PREFIX = DEFAULT_SETTINGS.environmentPrefix;
+const DEFAULT_OLLAMA_ENDPOINT = DEFAULT_SETTINGS.ollamaEndpoint;
 
 export interface SettingsTabOptions {
     plugin: PluginWithSettings;
@@ -891,34 +893,19 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 isDangerous: true,
             }).openAndWait()
         ) {
+            // Preserved keys/endpoint; everything else back to the shipped
+            // defaults — derived from DEFAULT_SETTINGS so a reset can never
+            // restore a value that was never shipped.
             const apiKeys = {
-                geminiApiKey: this.settings.geminiApiKey,
-                groqApiKey: this.settings.groqApiKey,
-                huggingFaceApiKey: this.settings.huggingFaceApiKey,
-                openRouterApiKey: this.settings.openRouterApiKey,
-                ollamaApiKey: this.settings.ollamaApiKey,
+                ...Object.fromEntries(API_KEY_FIELDS.map(field => [field, this.settings[field]])),
                 ollamaEndpoint: this.settings.ollamaEndpoint,
             };
             this.settings = {
+                ...DEFAULT_SETTINGS,
                 ...apiKeys,
-                outputPath: DEFAULT_OUTPUT_PATH,
-                useEnvironmentVariables: false,
-                environmentPrefix: DEFAULT_ENV_PREFIX,
                 // Model listings are a cache, not a preference — drop them so a
                 // reset also forces a fresh `listModels` per provider.
                 modelOptionsCache: {},
-                performanceMode: 'balanced',
-                enableAutoFallback: true,
-                preferMultimodal: true,
-                enableYtDlpFallback: false,
-                ytDlpPath: 'yt-dlp',
-                transcriptLanguage: '',
-                customPrompts: {},
-                includeTimestamps: true,
-                warnOnDuplicates: true,
-                persistTranscriptCache: false,
-                defaultMaxTokens: 4096,
-                defaultTemperature: 0.5,
             };
             try {
                 await this.options.onSettingsChange(this.settings);
