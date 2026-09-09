@@ -54,6 +54,22 @@ describe('OllamaProvider endpoint wiring', () => {
         delete (global as { fetch?: unknown }).fetch;
     });
 
+    it('warns on cleartext HTTP to a non-loopback host', () => {
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        new OllamaProvider('secret-key', 'qwen3:latest', undefined, 'http://192.168.1.10:11434');
+
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('unencrypted HTTP'));
+    });
+
+    it('stays quiet for loopback cleartext', () => {
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        new OllamaProvider('secret-key', 'qwen3:latest', undefined, 'http://localhost:11434');
+
+        expect(warnSpy).not.toHaveBeenCalled();
+    });
+
     it('sends requests to the normalized base, not a double-slashed one', async () => {
         const fetchMock = jest.fn(async () => ({ ok: true, json: async () => ({ models: [] }) }));
         global.fetch = fetchMock as unknown as typeof fetch;

@@ -35,7 +35,10 @@ module.exports = {
             // not claim: the src/*.ts top-level files (obsidian-file.ts,
             // secure-config.ts, validation.ts, video-data.ts, settings-tab.ts,
             // dom.ts) plus src/constants.
-            lines: 37
+            lines: 37,
+            // Measured 44.48% branches — a floor here catches regressions like
+            // a new provider client shipping without its error-path tests.
+            branches: 42
         },
         // Measured 58.26% (254/436) — one client per provider.
         './src/ai/': {

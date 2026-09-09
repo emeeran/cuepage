@@ -70,10 +70,11 @@ export class UserPreferencesService {
                 const formatUsage = parsed.formatUsage ?? {};
                 const migratedFormatUsage: Record<string, number> = {};
                 for (const [key, value] of Object.entries(formatUsage)) {
-                    const newKey = migrateFormatName(key);
-                    if (newKey) {
-                        migratedFormatUsage[newKey] = (migratedFormatUsage[newKey] ?? 0) + (value as number);
-                    }
+                    // Unknown keys pass through untouched — dropping them used
+                    // to silently reset usage counts for any format name this
+                    // version's map did not know about.
+                    const newKey = migrateFormatName(key) ?? key;
+                    migratedFormatUsage[newKey] = (migratedFormatUsage[newKey] ?? 0) + (value as number);
                 }
                 parsed.formatUsage = migratedFormatUsage as Record<OutputFormat, number>;
                 // Also migrate lastFormat if needed

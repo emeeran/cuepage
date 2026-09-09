@@ -225,6 +225,14 @@ describe('UrlHandler', () => {
     });
 
     describe('handleProtocol', () => {
+        it('rejects an over-length attacker-controlled URL before touching detection', () => {
+            const longUrl = `https://www.youtube.com/watch?v=dQw4w9WgXcQ&pad=${'x'.repeat(2100)}`;
+
+            urlHandler.handleProtocol({ url: longUrl });
+
+            expect(mockOnUrlDetected).not.toHaveBeenCalled();
+        });
+
         it('should handle valid URL from protocol', () => {
             urlHandler.handleProtocol({ url: VALID_YOUTUBE_URLS.STANDARD });
 
