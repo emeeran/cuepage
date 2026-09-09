@@ -761,3 +761,31 @@ downloads (proof-of-origin gating) and has retired the old ANDROID innertube cli
   out to a locally installed yt-dlp (argument-array spawn, id-gated, 90s timeout, abort
   kills the child, temp files cleaned up). Verified live: the exact generated command
   downloads a valid json3 transcript. 19 suites / 454 tests.
+
+---
+
+## Remediation pass (2026-09-09 evening, branch fix/audit-remediation)
+
+Tier 1 + Tier 2 of the scoping review executed. 20 suites / 466 tests green.
+
+- **Masked-key commit bug** — a partial edit of the pre-filled masked key can no longer
+  overwrite the real credential (`isMaskedValue` on `SecureConfigService`; previously the
+  mask heuristic existed but had zero callers).
+- **Legacy key migration hardened** — de-obfuscation is only accepted when the decoded
+  value carries the field's known prefix; opaque base64-shaped tokens (Ollama) are never
+  "migrated" into garbage anymore. `KNOWN_KEY_PREFIXES` now derives from
+  `ValidationUtils.prefixesFor` — the prefix tables have a single source.
+- **Ollama cloud key scoped** — the `Authorization` header is only attached for the real
+  cloud host, never for an arbitrary configured endpoint.
+- **Defaults unified** — `DEFAULT_SETTINGS` moved to `src/constants/defaults.ts`; the
+  settings tab's reset and placeholders derive from it, so a reset can never restore a
+  value that was never shipped. The tier0 parity guard pins the test mirror to it.
+- **Test/CI hardening** — global branch-coverage floor (42% against 44.48% measured),
+  `format:check` added to CI, new suites for user-preferences (which caught and fixed a
+  real bug: unknown format names were dropped from usage counts on every load) plus
+  protocol length-guard and ollama cleartext-warning tests.
+- CLAUDE.md version drift corrected (2.2.0).
+
+Still open (unchanged, by decision): settings-tab/modal component suites (Tier 3),
+`preferMultimodal` wire-or-remove, prompt-injection hardening, double entity-decode,
+MemoryCache by-reference returns.
