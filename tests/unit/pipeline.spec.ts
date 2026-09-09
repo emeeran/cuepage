@@ -74,7 +74,6 @@ function makeSettings(over: Partial<YouTubePluginSettings> = {}): YouTubePluginS
         environmentPrefix: 'YTC',
         performanceMode: 'balanced',
         enableAutoFallback: true,
-        preferMultimodal: true,
         transcriptLanguage: '',
         includeTimestamps: true,
         warnOnDuplicates: true,

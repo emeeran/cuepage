@@ -20,7 +20,6 @@ const DEFAULT_SETTINGS: YouTubePluginSettings = {
     environmentPrefix: 'YTC',
     performanceMode: 'balanced',
     enableAutoFallback: true,
-    preferMultimodal: true,
     enableYtDlpFallback: false,
     ytDlpPath: 'yt-dlp',
     transcriptLanguage: '',

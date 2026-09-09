@@ -30,7 +30,6 @@ function baseSettings(over: Partial<YouTubePluginSettings> = {}): YouTubePluginS
         environmentPrefix: 'YTC',
         performanceMode: 'balanced',
         enableAutoFallback: true,
-        preferMultimodal: true,
         transcriptLanguage: '',
         defaultMaxTokens: 4096,
         defaultTemperature: 0.5,

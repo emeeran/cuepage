@@ -1,7 +1,7 @@
 import { AI_MODELS } from '../constants/index';
 import { BaseAIProvider } from './base';
 import type { AIRequestOptions } from '../types';
-import type { OllamaGenerateRequestBody, OllamaChatRequestBody, JsonObject } from '../types/api-responses';
+import type { OllamaGenerateRequestBody, JsonObject } from '../types/api-responses';
 
 /**
  * Ollama AI provider implementation
@@ -108,59 +108,6 @@ export class OllamaProvider extends BaseAIProvider {
         }
     }
 
-    async processWithImage(
-        prompt: string,
-        images?: (string | ArrayBuffer)[],
-        options?: AIRequestOptions,
-    ): Promise<string> {
-        try {
-            if (!prompt || prompt.trim().length === 0) {
-                throw new Error('Prompt cannot be empty');
-            }
-
-            const messages = [{ role: 'user', content: prompt }];
-
-            if (images && images.length > 0) {
-                // Ollama expects images as base64 encoded strings
-                const processedImages = this.processImages(images);
-                if (processedImages.length > 0) {
-                    (messages[0] as OllamaChatRequestBody['messages'][0] & { images?: string[] }).images =
-                        processedImages;
-                }
-            }
-
-            const requestBody: OllamaChatRequestBody = {
-                model: this._model,
-                messages,
-                stream: false,
-                options: {
-                    temperature: this.effectiveTemperature(options),
-                    num_predict: this.effectiveMaxTokens(options),
-                },
-            };
-
-            const response = await this.fetchGeneration(
-                this.getApiUrl('/chat'),
-                {
-                    method: 'POST',
-                    headers: this.createHeaders(),
-                    body: JSON.stringify(requestBody),
-                },
-                options,
-            );
-
-            await this.throwIfOllamaError(response);
-
-            const data = await response.json();
-            if (!this.validateResponse(data, ['message', 'content'])) {
-                throw new Error('Invalid response format from Ollama API');
-            }
-            return this.extractContentFromChat(data);
-        } catch (error) {
-            throw this.asNetworkError(error, options);
-        }
-    }
-
     /**
      * Shared non-OK status handling for the /generate and /chat endpoints.
      * Throws a provider-specific Error; a no-op when the response is OK.
@@ -247,18 +194,6 @@ export class OllamaProvider extends BaseAIProvider {
             return error;
         }
         return new Error(`Ollama processing failed: ${error}`);
-    }
-
-    private processImages(images: (string | ArrayBuffer)[]): string[] {
-        const processedImages: string[] = [];
-        for (const img of images) {
-            if (typeof img === 'string') {
-                processedImages.push(img);
-            } else if (img instanceof ArrayBuffer) {
-                processedImages.push(this.arrayBufferToBase64(img));
-            }
-        }
-        return processedImages;
     }
 
     private arrayBufferToBase64(buffer: ArrayBuffer): string {

@@ -13,7 +13,6 @@
     "enableAutoFallback": true,
   "enableYtDlpFallback": false,
   "ytDlpPath": "yt-dlp",
-  "preferMultimodal": true,
   "transcriptLanguage": "",
   "includeTimestamps": true,
   "warnOnDuplicates": true,

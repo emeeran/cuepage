@@ -18,7 +18,6 @@ export interface YouTubePluginSettings {
     modelOptionsCache?: Record<string, string[]>;
     performanceMode: PerformanceMode;
     enableAutoFallback: boolean;
-    preferMultimodal: boolean;
     /** Opt-in: shell out to a locally installed yt-dlp when native caption paths fail. */
     enableYtDlpFallback: boolean;
     /** Binary name or absolute path for the yt-dlp fallback. */

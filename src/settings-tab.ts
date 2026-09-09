@@ -541,15 +541,6 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         const content = this.createSection(parent, 'Advanced', '⚙️');
 
         new Setting(content)
-            .setName('Multimodal')
-            .setDesc('')
-            .addToggle(toggle =>
-                toggle.setValue(this.settings.preferMultimodal ?? false).onChange(async value => {
-                    await this.updateSetting('preferMultimodal', value);
-                }),
-            );
-
-        new Setting(content)
             .setName('yt-dlp transcript fallback')
             .setDesc(
                 'When YouTube refuses caption downloads, use a locally installed yt-dlp as a last resort. Desktop only.',
