@@ -205,6 +205,11 @@ Still untested when you touch them: `settings-tab.ts` and the `video-data.ts` me
   (the validator has a `live` pattern — the extension still normalises to `watch?v=` for the
   other shapes), any-provider validation, the truncation-copy figures, and the extension
   observer lifecycle.
-- The innertube ANDROID client version is pinned as `INNERTUBE_ANDROID_CLIENT_VERSION` in
-  `src/services/youtube-page.ts`. When YouTube eventually stops serving player responses to
-  it, bump that constant — the warn log beside it says so.
+- The innertube fallback client is pinned as `INNERTUBE_CLIENT_NAME`/`INNERTUBE_CLIENT_VERSION`
+  (`ANDROID_VR` 1.60.19) in `src/services/youtube-page.ts` — the old `ANDROID` 19.09.37 client
+  started returning HTTP 400 (bumped 2026-09-09). When YouTube retires the VR client too, bump
+  those constants — the warn log beside them says so. Separately: YouTube's web `timedtext`
+  track URLs now return an **empty 200** without a proof-of-origin (`pot`) token, so
+  `downloadCaptionTrack` falls back to the VR client's caption tracks on empty/malformed
+  payloads (`recoverCaptionTrackViaInnertube`); per-video, some videos still answer
+  `LOGIN_REQUIRED` there, which surfaces as the honest `unknown` outcome.
