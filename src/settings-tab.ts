@@ -541,6 +541,29 @@ export class YouTubeSettingsTab extends PluginSettingTab {
             );
 
         new Setting(content)
+            .setName('yt-dlp transcript fallback')
+            .setDesc(
+                'When YouTube refuses caption downloads, use a locally installed yt-dlp as a last resort. Desktop only.',
+            )
+            .addToggle(toggle =>
+                toggle.setValue(this.settings.enableYtDlpFallback ?? false).onChange(async value => {
+                    await this.updateSetting('enableYtDlpFallback', value);
+                }),
+            );
+
+        new Setting(content)
+            .setName('yt-dlp binary')
+            .setDesc('Binary name (on PATH) or absolute path. Default: yt-dlp')
+            .addText(text =>
+                text
+                    .setPlaceholder('yt-dlp')
+                    .setValue(this.settings.ytDlpPath ?? 'yt-dlp')
+                    .onChange(async value => {
+                        await this.updateSetting('ytDlpPath', value.trim());
+                    }),
+            );
+
+        new Setting(content)
             .setName('Transcript language')
             .setDesc('Preferred caption language code (e.g. en, es, fr). Blank = auto.')
             .addText(text =>
