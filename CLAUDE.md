@@ -157,7 +157,7 @@ refuses to publish unless the tag, `package.json` and `manifest.json` versions a
 
 ## Testing
 
-Jest + ts-jest + jsdom. **22 suites, 474 tests** (snapshot of `npx jest` on 2026-09-09 —
+Jest + ts-jest + jsdom. **22 suites, 475 tests** (snapshot of `npx jest` on 2026-09-09 —
 re-run it for the current count before quoting it; a parallel agent may be adding specs).
 
 - `tests/unit/pipeline.spec.ts` (38) — `processYouTubeVideo` end-to-end, incl. aggregate
@@ -217,6 +217,11 @@ Still untested when you touch them: `settings-tab.ts` and the `video-data.ts` me
   onChange; Modal lifecycle methods are prototype-based). `processAIResponse` strips
   `<script>`/`<iframe>` blocks and `javascript:`/`data:text/html` link destinations from
   model output (prompt-injection hardening).
+- yt-dlp's fallback runs TWO attempts: the preferred language (+ translations) first,
+  then ALL original-language tracks. YouTube 429-blocks _translated_ timedtext downloads
+  outright while original tracks download fine — the second attempt is what recovers
+  non-preferred-language videos. The actual track language is derived from the output
+  filename and surfaced on the transcript.
 - The `yt-dlp` transcript fallback is strictly opt-in (`enableYtDlpFallback`, default off,
   desktop-only) and shells out to `settings.ytDlpPath` (default `yt-dlp` on PATH) with an
   argument array — video ids are pattern-gated before any spawn. yt-dlp exits non-zero when

@@ -67,19 +67,21 @@ export class YtDlpTranscriptService {
         // `??` would keep an empty string — only a non-blank language counts.
         const lang = language && language.trim().length > 0 ? language : 'en';
         const prefix = join(tmpdir(), `ytdlp-${videoId}`);
-        const args = [
+        const baseArgs = [
             '--skip-download',
             '--no-warnings',
             '--write-subs',
             '--write-auto-subs',
-            '--sub-langs',
-            `${lang}.*,${lang}`,
             '--sub-format',
             'json3/vtt/best',
             '-o',
             `${prefix}.%(ext)s`,
-            `https://www.youtube.com/watch?v=${videoId}`,
         ];
+        // Attempt 1: the preferred language (+ its translations). Attempt 2:
+        // ALL original-language tracks — YouTube 429-blocks *translated*
+        // timedtext downloads outright, and the original language is just as
+        // useful since the AI writes the note in the user's language anyway.
+        const attempts = [[...baseArgs, '--sub-langs', `${lang}.*,${lang}`], baseArgs];
 
         let available = false;
         try {
@@ -96,39 +98,42 @@ export class YtDlpTranscriptService {
             return disabledOutcome(`yt-dlp binary not runnable at "${binary}"`);
         }
 
-        let runFailed = false;
-        try {
-            await this.run(binary, args, signal);
-        } catch (error) {
-            if (signal?.aborted) throw new RequestAbortedError();
-            runFailed = true;
-            logger.warn('yt-dlp fallback: subtitle download failed', 'YtDlp', {
-                videoId,
-                error: error instanceof Error ? error.message : String(error),
-            });
-        }
-
-        // yt-dlp exits non-zero when ANY requested track fails (a 429 on a
-        // secondary language, say) even though the primary subtitle file
-        // already landed — so inspect what actually hit the disk before
-        // giving up.
-        try {
-            const result = await this.readSubtitles(videoId, lang);
-            if (result) {
-                return { ok: true, transcript: result };
+        let lastError: string | undefined;
+        for (const args of attempts) {
+            let runFailed = false;
+            try {
+                await this.run(binary, args, signal);
+            } catch (error) {
+                if (signal?.aborted) throw new RequestAbortedError();
+                runFailed = true;
+                logger.warn('yt-dlp fallback: subtitle download failed', 'YtDlp', {
+                    videoId,
+                    error: error instanceof Error ? error.message : String(error),
+                });
             }
-        } catch (error) {
-            if (signal?.aborted) throw new RequestAbortedError();
-            logger.warn('yt-dlp fallback: could not read subtitle output', 'YtDlp', {
-                videoId,
-                error: error instanceof Error ? error.message : String(error),
-            });
-        }
-        return disabledOutcome(
-            runFailed
+
+            // yt-dlp exits non-zero when ANY requested track fails (a 429 on a
+            // secondary language, say) even though the primary subtitle file
+            // already landed — so inspect what actually hit the disk before
+            // moving on.
+            try {
+                const result = await this.readSubtitles(videoId, lang);
+                if (result) {
+                    return { ok: true, transcript: result };
+                }
+            } catch (error) {
+                if (signal?.aborted) throw new RequestAbortedError();
+                logger.warn('yt-dlp fallback: could not read subtitle output', 'YtDlp', {
+                    videoId,
+                    error: error instanceof Error ? error.message : String(error),
+                });
+            }
+            lastError = runFailed
                 ? 'yt-dlp could not download subtitles for this video'
-                : 'yt-dlp produced no subtitle file for this video',
-        );
+                : 'yt-dlp produced no subtitle file for this video';
+            if (signal?.aborted) throw new RequestAbortedError();
+        }
+        return disabledOutcome(lastError ?? 'yt-dlp produced no subtitle file for this video');
     }
 
     /** Spawn yt-dlp with an argument array (never a shell); resolves with the exit code. */
@@ -184,9 +189,15 @@ export class YtDlpTranscriptService {
         let result: TranscriptResult | null = null;
         for (const name of produced) {
             const file = join(dir, name);
+            // `ytdlp-<id>.<lang>(-orig)?.json3` — the real track language may
+            // differ from the requested one when the original-language track
+            // was recovered instead of a translation.
+            const trackLang = name.slice(filePrefix.length, name.lastIndexOf('.')) || lang;
             try {
                 const content = await readFile(file, 'utf8');
-                result = name.endsWith('.json3') ? this.parseJson3(content, lang) : this.parseVtt(content, lang);
+                result = name.endsWith('.json3')
+                    ? this.parseJson3(content, trackLang)
+                    : this.parseVtt(content, trackLang);
                 if (result && result.segments.length > 0) break;
             } catch (error) {
                 logger.debug('yt-dlp fallback: skipping unreadable subtitle file', 'YtDlp', {

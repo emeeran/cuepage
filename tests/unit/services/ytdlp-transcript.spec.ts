@@ -149,6 +149,27 @@ describe('YtDlpTranscriptService', () => {
         if (outcome.ok) expect(outcome.transcript.segments.length).toBe(2);
     });
 
+    it('falls back to ALL original-language tracks when the preferred language yields nothing', async () => {
+        // Attempt 1 (en + translations) gets refused; attempt 2 grabs whatever
+        // original-language track exists — the AI translates into the user's
+        // language anyway.
+        queueSpawn('close0', 'close0', 'close0', 'close0');
+        readdirMock.mockResolvedValueOnce([] as never).mockResolvedValueOnce(['ytdlp-dQw4w9WgXcQ.ko.json3'] as never);
+        readFileMock.mockResolvedValue(JSON3 as never);
+
+        const outcome = await makeService().fetchTranscriptOutcome('dQw4w9WgXcQ', 'en');
+
+        expect(outcome.ok).toBe(true);
+        if (outcome.ok) {
+            expect(outcome.transcript.language).toBe('ko');
+            expect(outcome.transcript.segments.length).toBe(2);
+        }
+        // The second attempt must NOT constrain languages (no --sub-langs arg).
+        // spawn call 0 is the --version check; attempt 2 is call index 2.
+        const secondCall = String(spawnMock.mock.calls[2]?.[1]);
+        expect(secondCall).not.toContain('--sub-langs');
+    });
+
     it('reports when yt-dlp produced no subtitle file', async () => {
         queueSpawn('close0');
         readdirMock.mockResolvedValue([] as never);
