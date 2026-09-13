@@ -79,7 +79,17 @@ refuses a second concurrent modal.
 - `src/services/ytdlp-transcript.ts` — opt-in last-resort transcript source shelling out to a
   locally installed `yt-dlp` (desktop-only, argument-array spawn, id-gated, opt-in via
   `enableYtDlpFallback`); wired into `fetchTranscriptOutcome` after native paths fail with
-  unknown/no-captions/network.
+  unknown/no-captions/network. The wiring itself lives in `video-data.ts` — it constructs
+  `YtDlpTranscriptService` with a live settings accessor and passes it via
+  `TranscriptServiceOptions.ytDlp` (2026-09-12: this construction had gone missing, leaving
+  the toggle decorative; there is now a wiring regression test in `video-data.spec.ts`).
+  2026-09-13, second half of the same bug: the spawn never passed the watch URL — yt-dlp
+  exited 2 ("You must provide at least one URL") on every run, and because the loop ignored
+  `run`'s exit code, it reported the misleading "produced no subtitle file". The URL is now
+  the final operand, the exit code is consumed, and the run's stderr tail (300 chars) is
+  folded into the failure message, so 429s and bot walls surface verbatim in the Notice.
+  `applyYtDlpFallback` in transcript-service keeps a native `no-captions` outcome when the
+  fallback also fails, so captionless videos still produce their metadata-only note.
 - `src/services/transcript-service.ts` — `fetchTranscriptOutcome`: caption-track selection,
   playability classification, timedtext parsing (both `<text>` and `<t>` shapes), a
   150k-char source ceiling, and the innertube retry for restricted videos.
@@ -127,6 +137,9 @@ refuses a second concurrent modal.
 - **Network:** use Obsidian's `requestUrl` (CORS-free) for YouTube fetches; `fetch` is fine
   for provider APIs. New fetches get a timeout (`withTimeout` for `requestUrl`,
   `BaseAIProvider.fetchWithTimeout` for `fetch`) and honor `AIRequestOptions.signal`.
+  This is not optional: the oEmbed metadata fetch used renderer `fetch` and stalled under
+  CORS/Electron networking on healthy networks (fixed 2026-09-12 — it now rides `requestUrl`
+    - the shared `withTimeout`/`RequestTimedOutError` exported from `youtube-page.ts`).
 - **Security:** keys via header not URL query; sanitize remote error text via
   `sanitizeRemoteMessage` (in `src/ai/error-utils.ts`) before embedding it in thrown Errors;
   never `innerHTML` untrusted strings (use `textContent` / `DOMParser`); YAML values via
@@ -157,7 +170,7 @@ refuses to publish unless the tag, `package.json` and `manifest.json` versions a
 
 ## Testing
 
-Jest + ts-jest + jsdom. **22 suites, 475 tests** (snapshot of `npx jest` on 2026-09-09 —
+Jest + ts-jest + jsdom. **23 suites, 487 tests** (snapshot of `npx jest` on 2026-09-12 —
 re-run it for the current count before quoting it; a parallel agent may be adding specs).
 
 - `tests/unit/pipeline.spec.ts` (38) — `processYouTubeVideo` end-to-end, incl. aggregate
@@ -167,7 +180,8 @@ re-run it for the current count before quoting it; a parallel agent may be addin
   router-v1 request/response shapes plus its live `listModels` filter
 - `tests/unit/url-parity.spec.ts` (52) — plugin vs extension URL acceptance
 - `tests/unit/youtube-modal-utils.spec.ts` (32) — batch parse/dedupe/cap, failure retry
-- `tests/unit/services/transcript-outcome.spec.ts` (33) — typed failures + innertube fallback
+- `tests/unit/services/transcript-outcome.spec.ts` (37) — typed failures + innertube fallback
+    - yt-dlp fallback handoff (recovery, failure copy, no-captions preservation, toggle gate)
 - `tests/unit/obsidian-mock.spec.ts` (32) — the shared Obsidian mock's own contract
 - `tests/unit/services/prompt-timestamps.spec.ts` (24) — minute markers, timestamp links,
   transcript index
@@ -178,10 +192,11 @@ re-run it for the current count before quoting it; a parallel agent may be addin
 - `tests/unit/secure-config.spec.ts` (30) — key resolution + legacy migration
 - `tests/unit/services/youtube-page.spec.ts` (19) — player-response parsing
 - `tests/unit/prompt-formats.spec.ts` (13) — per-format prompt assembly
+- `tests/unit/services/video-data.spec.ts` (8) — oEmbed-via-`requestUrl` metadata path,
+  watch-page enrichment/fallback ordering, the friendly timeout copy, cancellation,
+  and the yt-dlp fallback wiring regression guard
 - `tests/unit/services/ai-service.spec.ts` (8) — provider chain, model restore, fallback
 - `tests/unit/services/transcript-service.spec.ts` (8) — track selection + timedtext parsing
-
-Still untested when you touch them: `settings-tab.ts` and the `video-data.ts` metadata path.
 
 ## Gotchas
 
@@ -226,6 +241,10 @@ Still untested when you touch them: `settings-tab.ts` and the `video-data.ts` me
   desktop-only) and shells out to `settings.ytDlpPath` (default `yt-dlp` on PATH) with an
   argument array — video ids are pattern-gated before any spawn. yt-dlp exits non-zero when
   ANY requested track fails, so produced subtitle files are read even after a non-zero exit.
+  Caption downloads are per-IP 429-throttled (verified live 2026-09-12), so the spawn uses
+  `--sleep-requests 1` and the second attempt waits 2s. `main.ts` appends the typed
+  `outcome.message` under the static failure headline — a failed yt-dlp fallback (its copy
+  names the binary/mode) is distinguishable from one that never ran.
 - The innertube fallback client is pinned as `INNERTUBE_CLIENT_NAME`/`INNERTUBE_CLIENT_VERSION`
   (`ANDROID_VR` 1.60.19) in `src/services/youtube-page.ts` — the old `ANDROID` 19.09.37 client
   started returning HTTP 400 (bumped 2026-09-09). When YouTube retires the VR client too, bump
@@ -234,3 +253,10 @@ Still untested when you touch them: `settings-tab.ts` and the `video-data.ts` me
   `downloadCaptionTrack` falls back to the VR client's caption tracks on empty/malformed
   payloads (`recoverCaptionTrackViaInnertube`); per-video, some videos still answer
   `LOGIN_REQUIRED` there, which surfaces as the honest `unknown` outcome.
+  **Status as of 2026-09-12 (verified live):** web timedtext is empty-200 for _every_ video;
+  the VR client still works for _some_ videos but bot-gates others (`LOGIN_REQUIRED — Sign in
+to confirm you're not a bot`, per-video, same IP/minute — no client variant passes:
+  ANDROID/IOS return 400, TVHTML5/MWEB are retired). The operative last-resort path is the
+  opt-in `enableYtDlpFallback` (yt-dlp ships its own pot handling and downloads subs those
+  videos refuse; translated tracks still 429 — the existing two-attempt logic covers that).
+  The `unknown` notice in `src/main.ts` now points at that setting.

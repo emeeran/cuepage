@@ -27,7 +27,7 @@ export interface VideoPageDetails {
 }
 
 /** Hard ceiling for any single YouTube request so a hung one cannot stall a run. */
-const YOUTUBE_REQUEST_TIMEOUT_MS = 15_000;
+export const YOUTUBE_REQUEST_TIMEOUT_MS = 15_000;
 
 /**
  * Thrown when a run's AbortSignal fired. Services let it propagate (it is never
@@ -299,14 +299,27 @@ export async function fetchPlayerResponse(
 }
 
 /**
- * Reject a promise after `ms` — or as soon as `signal` aborts — so a hung
- * request cannot stall the pipeline.
+ * Thrown when a {@link withTimeout} deadline expires. Typed so callers can
+ * distinguish "the request was too slow" from "the network is down" without
+ * matching on message text.
  */
-async function withTimeout<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
+export class RequestTimedOutError extends Error {
+    constructor(ms: number) {
+        super(`Timed out after ${ms}ms`);
+        this.name = 'RequestTimedOutError';
+    }
+}
+
+/**
+ * Reject a promise after `ms` — or as soon as `signal` aborts — so a hung
+ * request cannot stall the pipeline. Shared beyond this module: the video-data
+ * oEmbed fetch races the same deadline.
+ */
+export async function withTimeout<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let onAbort: (() => void) | undefined;
     const deadline = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`Timed out after ${ms}ms`)), ms);
+        timer = setTimeout(() => reject(new RequestTimedOutError(ms)), ms);
         if (signal) {
             if (signal.aborted) {
                 reject(new RequestAbortedError());

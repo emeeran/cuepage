@@ -55,7 +55,7 @@ describe('YtDlpTranscriptService', () => {
     let spawnQueue: Array<'close0' | 'close1' | 'error' | 'hang'>;
     let kills: number;
 
-    function queueSpawn(...behaviors: Array<'close0' | 'error' | 'hang'>): void {
+    function queueSpawn(...behaviors: Array<'close0' | 'close1' | 'error' | 'hang'>): void {
         spawnQueue = [...behaviors];
         (spawnMock as unknown as jest.Mock).mockImplementation(() => {
             const behavior = spawnQueue.shift() ?? 'close0';
@@ -66,6 +66,15 @@ describe('YtDlpTranscriptService', () => {
                 },
                 kill: () => {
                     kills += 1;
+                },
+                // A failing run (close1) carries yt-dlp's error text on stderr;
+                // emitted synchronously so it lands before the close event.
+                stderr: {
+                    on: (_event: string, handler: (chunk: Buffer) => void) => {
+                        if (behavior === 'close1') {
+                            handler(Buffer.from('HTTP Error 429: Too Many Requests'));
+                        }
+                    },
                 },
             };
             if (behavior === 'close0') setTimeout(() => handlers.close?.(0), 0);
@@ -178,6 +187,30 @@ describe('YtDlpTranscriptService', () => {
 
         expect(outcome.ok).toBe(false);
         if (!outcome.ok) expect(outcome.message).toContain('no subtitle file');
+    });
+
+    it('passes the watch URL as the final operand of the download run', async () => {
+        // Regression: the fallback used to spawn yt-dlp with options and NO
+        // URL — every run exited 2 ("You must provide at least one URL"), and
+        // because the loop ignored the exit code, the failure surfaced as the
+        // misleading "produced no subtitle file" message.
+        queueSpawn('close0', 'close0');
+        readdirMock.mockResolvedValue([] as never);
+
+        await makeService().fetchTranscriptOutcome('dQw4w9WgXcQ');
+
+        const downloadArgs = spawnMock.mock.calls[1]?.[1] as string[];
+        expect(downloadArgs[downloadArgs.length - 1]).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    });
+
+    it('carries yt-dlp stderr in the failure message when both attempts fail', async () => {
+        queueSpawn('close0', 'close1', 'close1');
+        readdirMock.mockResolvedValue([] as never);
+
+        const outcome = await makeService().fetchTranscriptOutcome('dQw4w9WgXcQ');
+
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) expect(outcome.message).toContain('HTTP Error 429: Too Many Requests');
     });
 
     it('rejects with RequestAbortedError when the caller aborts first', async () => {

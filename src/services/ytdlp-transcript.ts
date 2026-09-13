@@ -21,6 +21,9 @@ import type { TranscriptOutcome, TranscriptResult, TranscriptSegment } from '../
 /** yt-dlp invocation fails after this long even without an abort signal. */
 const YTDLP_TIMEOUT_MS = 90_000;
 
+/** How much of a failed run's stderr is carried in the failure message. */
+const STDERR_TAIL_CHARS = 300;
+
 const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 
 /** Settings slice this service reads (re-read at every call, never cached). */
@@ -67,11 +70,18 @@ export class YtDlpTranscriptService {
         // `??` would keep an empty string — only a non-blank language counts.
         const lang = language && language.trim().length > 0 ? language : 'en';
         const prefix = join(tmpdir(), `ytdlp-${videoId}`);
+        // The watch URL is yt-dlp's positional operand. The id is
+        // pattern-gated above, so this is safe as a single argv entry.
+        const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
         const baseArgs = [
             '--skip-download',
             '--no-warnings',
             '--write-subs',
             '--write-auto-subs',
+            // Per-IP timedtext throttling (HTTP 429) is common on caption
+            // downloads; spacing requests out keeps whole attempts from dying.
+            '--sleep-requests',
+            '1',
             '--sub-format',
             'json3/vtt/best',
             '-o',
@@ -85,7 +95,7 @@ export class YtDlpTranscriptService {
 
         let available = false;
         try {
-            available = await this.run(binary, ['--version'], signal);
+            available = (await this.run(binary, ['--version'], signal)).exitCode === 0;
         } catch (error) {
             if (signal?.aborted && error instanceof RequestAbortedError) throw error;
             logger.warn('yt-dlp fallback: binary not runnable', 'YtDlp', {
@@ -99,10 +109,17 @@ export class YtDlpTranscriptService {
         }
 
         let lastError: string | undefined;
-        for (const args of attempts) {
+        for (let index = 0; index < attempts.length; index++) {
+            // A beat between attempts: the first one often ends in a wall of
+            // 429s, and an immediate retry hits the same throttle.
+            if (index > 0) await this.pauseBetweenAttempts(signal);
+            const args = attempts[index]!;
             let runFailed = false;
+            let stderrTail = '';
             try {
-                await this.run(binary, args, signal);
+                const outcome = await this.run(binary, [...args, videoUrl], signal);
+                runFailed = outcome.exitCode !== 0;
+                stderrTail = outcome.stderrTail;
             } catch (error) {
                 if (signal?.aborted) throw new RequestAbortedError();
                 runFailed = true;
@@ -129,17 +146,48 @@ export class YtDlpTranscriptService {
                 });
             }
             lastError = runFailed
-                ? 'yt-dlp could not download subtitles for this video'
+                ? `yt-dlp could not download subtitles for this video${stderrTail ? ` — ${stderrTail}` : ''}`
                 : 'yt-dlp produced no subtitle file for this video';
             if (signal?.aborted) throw new RequestAbortedError();
         }
         return disabledOutcome(lastError ?? 'yt-dlp produced no subtitle file for this video');
     }
 
-    /** Spawn yt-dlp with an argument array (never a shell); resolves with the exit code. */
-    private run(binary: string, args: string[], signal?: AbortSignal): Promise<boolean> {
+    /**
+     * Pause between fallback attempts, abortable by a cancelled run. The timer
+     * is unref'd so a short-lived process (tests, plugin unload) is not held
+     * open by it.
+     */
+    private pauseBetweenAttempts(signal?: AbortSignal): Promise<void> {
+        return new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(resolve, 2_000);
+            const maybeUnref = (timer as unknown as { unref?: () => void }).unref;
+            if (typeof maybeUnref === 'function') maybeUnref.call(timer);
+            signal?.addEventListener(
+                'abort',
+                () => {
+                    clearTimeout(timer);
+                    reject(new RequestAbortedError());
+                },
+                { once: true },
+            );
+        });
+    }
+
+    /**
+     * Spawn yt-dlp with an argument array (never a shell); resolves with the
+     * exit code and the tail of stderr, so a failure can say WHY (throttle,
+     * bot wall, usage error) instead of just "it failed".
+     */
+    private run(
+        binary: string,
+        args: string[],
+        signal?: AbortSignal,
+    ): Promise<{ exitCode: number; stderrTail: string }> {
         return new Promise((resolve, reject) => {
-            const child = spawn(binary, args, { stdio: 'ignore' });
+            const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+            const stderrChunks: Buffer[] = [];
+            child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
             let settled = false;
 
             const finish = (fn: () => void) => {
@@ -163,7 +211,12 @@ export class YtDlpTranscriptService {
             signal?.addEventListener('abort', onAbort, { once: true });
 
             child.on('error', error => finish(() => reject(error)));
-            child.on('close', code => finish(() => resolve(code === 0)));
+            child.on('close', code =>
+                finish(() => {
+                    const stderrTail = Buffer.concat(stderrChunks).toString('utf8').slice(-STDERR_TAIL_CHARS).trim();
+                    resolve({ exitCode: code ?? -1, stderrTail });
+                }),
+            );
         });
     }
 

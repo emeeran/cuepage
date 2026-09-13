@@ -1,3 +1,4 @@
+import { requestUrl } from 'obsidian';
 import { API_ENDPOINTS } from './ai/api';
 import { ErrorHandler } from './services/error-handler';
 import { MESSAGES } from './constants/index';
@@ -5,12 +6,16 @@ import { ValidationUtils } from './validation';
 import { TranscriptOutcome, VideoDataService, VideoData, CacheService, YouTubePluginSettings } from './types';
 import { YouTubeTranscriptService } from './services/transcript-service';
 import { TranscriptDiskCache } from './services/transcript-cache';
+import { YtDlpTranscriptService } from './services/ytdlp-transcript';
 import {
     assertNotAborted,
     extractVideoDetails,
     fetchYouTubePage,
     parsePlayerResponse,
     RequestAbortedError,
+    RequestTimedOutError,
+    withTimeout,
+    YOUTUBE_REQUEST_TIMEOUT_MS,
 } from './services/youtube-page';
 import { logger } from './services/logger';
 
@@ -80,6 +85,16 @@ export class YouTubeVideoService implements VideoDataService {
         this.transcriptService = new YouTubeTranscriptService(cache, {
             diskCache: this.diskCache,
             getSettings: options.getSettings,
+            // Last-resort caption source for videos whose native caption paths
+            // are bot-gated. Its settings slice is read live, so toggling the
+            // fallback needs no service rebuild.
+            ytDlp: new YtDlpTranscriptService(() => {
+                const settings = options.getSettings?.();
+                return {
+                    enableYtDlpFallback: settings?.enableYtDlpFallback ?? false,
+                    ytDlpPath: settings?.ytDlpPath ?? 'yt-dlp',
+                };
+            }),
         });
     }
 
@@ -239,21 +254,21 @@ export class YouTubeVideoService implements VideoDataService {
         try {
             const response = await this.fetchOembed(oembedUrl, signal);
 
-            if (!response.ok) {
+            if (response.status < 200 || response.status >= 300) {
                 throw oembedStatusError(videoId, response.status);
             }
 
-            const data = await response.json();
+            const data = response.json as { title?: string; thumbnail_url?: string; author_name?: string };
 
             let enhancedData: {
                 title: string;
                 thumbnail?: string;
-                author_name: string;
+                author_name?: string;
                 description?: string;
                 duration?: number;
                 publishedAt?: string;
             } = {
-                title: data.title || 'Unknown Title',
+                title: data.title ?? 'Unknown Title',
                 thumbnail: data.thumbnail_url,
                 author_name: data.author_name,
             };
@@ -273,39 +288,39 @@ export class YouTubeVideoService implements VideoDataService {
         } catch (error) {
             // A cancelled run is a cancellation, never a timeout or network error.
             if (signal?.aborted) throw new RequestAbortedError();
-
-            if (error instanceof DOMException && error.name === 'AbortError') {
-                throw new Error('Request timed out. Please check your internet connection and try again.');
-            } else if (error instanceof TypeError) {
-                throw new Error(MESSAGES.ERRORS.NETWORK_ERROR);
-            } else if (error instanceof Error && error.message.includes('JSON')) {
-                throw new Error('Failed to parse YouTube response. The service may be temporarily unavailable.');
-            }
-            throw error;
+            if (error instanceof RequestAbortedError) throw new RequestAbortedError();
+            throw this.classifyOembedError(error);
         }
     }
 
     /**
-     * GET `oembedUrl` under a 15s timeout. A cancelled run aborts the request
-     * too, not just the timer.
+     * Map an oEmbed failure to the copy the user should see. Unrecognized
+     * errors pass through unchanged — `getVideoMetadata` treats every oEmbed
+     * failure as a fallback trigger, so this copy only surfaces when the
+     * watch-page scrape fails too.
      */
-    private async fetchOembed(oembedUrl: string, signal?: AbortSignal): Promise<Response> {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 15000);
-        const onAbort = () => controller.abort();
-        signal?.addEventListener('abort', onAbort, { once: true });
-
-        try {
-            return await fetch(oembedUrl, {
-                headers: {
-                    'User-Agent': 'Obsidian YoutubeClipper Plugin',
-                },
-                signal: controller.signal,
-            });
-        } finally {
-            clearTimeout(timeoutId); // Clear timeout if request completes
-            signal?.removeEventListener('abort', onAbort);
+    private classifyOembedError(error: unknown): Error {
+        if (error instanceof RequestTimedOutError) {
+            return new Error('Request timed out. Please check your internet connection and try again.');
         }
+        if (error instanceof TypeError) {
+            return new Error(MESSAGES.ERRORS.NETWORK_ERROR);
+        }
+        if (error instanceof Error && error.message.includes('JSON')) {
+            return new Error('Failed to parse YouTube response. The service may be temporarily unavailable.');
+        }
+        return error instanceof Error ? error : new Error(String(error));
+    }
+
+    /**
+     * GET `oembedUrl` under the shared 15s YouTube deadline. Uses Obsidian's
+     * CORS-free `requestUrl` (desktop main process): renderer `fetch` is bound
+     * by CORS and Electron's network stack, where YouTube requests can stall
+     * until the deadline even while the system network is healthy. A cancelled
+     * run aborts the request too, not just the timer.
+     */
+    private async fetchOembed(oembedUrl: string, signal?: AbortSignal) {
+        return withTimeout(requestUrl({ url: oembedUrl, method: 'GET' }), YOUTUBE_REQUEST_TIMEOUT_MS, signal);
     }
 
     /**

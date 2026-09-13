@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
+import { requestUrl } from 'obsidian';
 import type { Plugin, PluginManifest } from 'obsidian';
 
 import { AIService } from '../../src/services/ai-service';
@@ -24,11 +25,15 @@ jest.mock('../../src/services/logger', () => ({
     logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
-// Video-data scrapes the watch page for extra metadata; stub that out so the
-// metadata path is driven entirely by the `fetch` stub below.
+// Video-data scrapes the watch page for extra metadata and fetches oEmbed
+// through the shared `withTimeout`; stub both so the metadata path is driven
+// entirely by the `requestUrl` stub in the describe below.
 jest.mock('../../src/services/youtube-page', () => ({
     assertNotAborted: jest.fn(),
     RequestAbortedError: class extends Error {},
+    RequestTimedOutError: class extends Error {},
+    withTimeout: jest.fn(async (promise: Promise<unknown>) => promise),
+    YOUTUBE_REQUEST_TIMEOUT_MS: 15_000,
     fetchYouTubePage: jest.fn(async () => '<html></html>'),
     parsePlayerResponse: jest.fn().mockReturnValue({}),
     extractVideoDetails: jest.fn().mockReturnValue({ duration: 600 }),
@@ -131,15 +136,16 @@ describe('Tier 0 — AIService.processWith restores the overridden model', () =>
 
 describe('Tier 0 — video-data caches a copy, not the handed-out object', () => {
     const VIDEO_ID = 'dQw4w9WgXcQ';
-    let fetchMock: jest.Mock;
 
     beforeEach(() => {
-        fetchMock = jest.fn(async () => ({
-            ok: true,
+        // oEmbed now rides Obsidian's CORS-free `requestUrl` (it used to be a
+        // renderer `fetch`, which stalled under CORS/Electron networking).
+        const requestUrlMock = requestUrl as unknown as jest.Mock;
+        requestUrlMock.mockReset();
+        requestUrlMock.mockResolvedValue({
             status: 200,
-            json: async () => ({ title: TITLE, author_name: 'Test Channel', thumbnail_url: 'https://img/thumb.jpg' }),
-        }));
-        global.fetch = fetchMock as unknown as typeof fetch;
+            json: { title: TITLE, author_name: 'Test Channel', thumbnail_url: 'https://img/thumb.jpg' },
+        });
         // The watch-page scrape supplies duration/publishedAt; keep it deterministic.
         const page = jest.mocked(youtubePage);
         page.fetchYouTubePage.mockResolvedValue('<html></html>');

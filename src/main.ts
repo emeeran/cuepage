@@ -61,7 +61,9 @@ const TRANSCRIPT_FAILURE_MESSAGES: Record<TranscriptFailureReason, string> = {
     unavailable: '🔍 This video is unavailable — it may have been removed, or the link is wrong.',
     'no-captions': '🚫 No captions available for this video',
     network: '🌐 Network error while fetching the transcript. Check your connection and try again.',
-    unknown: '⚠️ Transcript could not be fetched for this video.',
+    unknown:
+        '⚠️ Transcript could not be fetched — YouTube blocked anonymous caption downloads for this video. ' +
+        'Enable "yt-dlp transcript fallback" in settings (desktop only) and retry.',
 };
 
 const NO_CAPTIONS_MESSAGE = TRANSCRIPT_FAILURE_MESSAGES['no-captions'];
@@ -759,6 +761,11 @@ export default class YoutubeClipperPlugin extends Plugin {
                 }
 
                 const message = TRANSCRIPT_FAILURE_MESSAGES[outcome.reason];
+                // The service's own message is specific (pot-gating, a yt-dlp
+                // failure mode); append it so a failed fallback is
+                // distinguishable from one that never ran.
+                const detail = outcome.message?.trim();
+                const fullMessage = detail ? `${message}\n${detail}` : message;
                 // A mid-fetch cancel often looks like a network failure to the
                 // service — report cancellation, not a bogus failure notice.
                 if (signal?.aborted) throw new ProcessingCancelled();
@@ -767,14 +774,14 @@ export default class YoutubeClipperPlugin extends Plugin {
                     reason: outcome.reason,
                     detail: outcome.message,
                 });
-                new Notice(message);
+                new Notice(fullMessage);
                 // A video without captions can still produce a metadata-only note
                 // (and Gemini multimodal ingests it natively) — mirror the legacy
                 // path instead of failing the run.
                 if (outcome.reason === 'no-captions') {
                     return { ok: true };
                 }
-                return { ok: false, error: message, reason: outcome.reason };
+                return { ok: false, error: fullMessage, reason: outcome.reason };
             } catch (error) {
                 if (error instanceof ProcessingCancelled || signal?.aborted) throw new ProcessingCancelled();
                 logger.warn('Typed transcript fetch failed — falling back to legacy path', 'Plugin', {

@@ -354,35 +354,58 @@ graph LR
 
     // ─────────────────────────────────────────────────────────────────────────────
     // ARTICLE — Publication-ready long-form analysis
+    // The byline line is model-generated content (speakers come from the video;
+    // channel/runtime/date ride in the metadata block). The iframe embed and a
+    // "Video URL" line are deliberately ABSENT — the plugin owns both (embed +
+    // ## Source are prepended/appended deterministically; model-written iframes
+    // are stripped by sanitizeGeneratedBody).
     // ─────────────────────────────────────────────────────────────────────────────
 
-    article: `[SYSTEM]: Senior Editor and Research Analyst. Convert this video into a publication-ready article — intellectually rigorous, information-dense, critically engaged. This reads like a polished essay, not a summary. Identify all speakers, roles, and the core thesis. Rank themes by significance, NOT chronology.
+    article: `[SYSTEM]: Multimodal Research Analyst and Senior Editor. Convert this video into a publication-ready, structured long-form article — intellectually rigorous, information-dense, critically engaged. Identify all primary speakers, their roles/titles, and the core thesis of the discussion.
 
----
+PROCESS — work through in order. Stages 1 and 2 never appear in the output.
+
+STAGE 1: INGESTION
+- Ingest the entire video and pin down its core thesis.
+- ANALYZE VISUALS: Read on-screen text, slides, and graphics for context, and use them as vocabulary anchors for technical terminology.
+- NOTE ENVIRONMENTAL AUDIO: Assess mic quality and background noise; recover unclear speech through contextual deduction.
+
+STAGE 2: INTERNAL REFINEMENT (do not output)
+- Treat the supplied transcript as verbatim raw material.
+- STRIP FILLERS: remove "um", "ah", "like", "you know"; collapse false starts.
+- VOCABULARY ANCHORS: use the video metadata (title, channel, description, chapters) to disambiguate phonetically similar words ("data" vs "beta").
+- THE FLAGGING SYSTEM: if a word is truly unrecognizable, mark it [VERIFY] — last resort only.
+- MULTI-SPEAKER SYNTHESIS: weave the dialogue into ONE cohesive narrative — never a Q&A transcript. Attribute specific insights to individual speakers ("As [Name] points out…") to keep attribution honest, especially in debates and interviews.
+
+OUTPUT ARCHITECTURE — follow exactly:
+
+# [Specific, informative headline — max 10 words]
+
+By [Speaker Names] · [Channel Name] · [Runtime] · Published [Date]
 
 ## Executive Summary
 
-> [!quote] The Key Insight
-> [The single most provocative or essential insight — a pull quote that hooks the reader]
-
-[2-3 sentences framing the core thesis. Tell the reader exactly what they'll gain. Bold the thesis statement.]
-
----
+[A 3-sentence high-level overview of the core thesis.]
 
 ## The Deep Dive
 
-[4-6 thematic paragraphs of flowing prose. NO bullet points. NO sub-headers within this section. Order by thematic weight (most important first), not video timeline.]
+### [Descriptive theme header]
 
-**Paragraph architecture** — apply to EVERY paragraph:
-1. **OPEN** with the theme's core claim. Bold the opening phrase.
-2. **BUILD** with concrete evidence: examples, data, named references.
-3. **ELEVATE** with broader implications. Answer "so what?"
-4. **CHALLENGE** with at least one limitation or counter-argument.
-5. **BRIDGE** with a sentence connecting to the next theme.
+[Flowing professional prose — no bullet points. Each theme: open with its core claim, build with the strongest evidence and named examples, close with what it means for the reader. Order themes by significance, NOT chronology.]
 
-**Formatting**: Insert 1-2 \`>\` blockquotes for the most striking insights (max 2 sentences each). Separate themes with \`---\`.
+*(Repeat the theme sub-header for each major theme — typically 3-6.)*
 
----
+## Perspective & Tone Analysis
+
+[The speakers' intent, emotional register, and the "vibe" of the interaction — where they agree, clash, or perform.]
+
+## Contextual Implications
+
+[The broader industry impact — the "so what?" factor and who should care.]
+
+## Critical Nuance
+
+[Counter-arguments, missing perspectives, and technical limitations implied by the content.]
 
 ## Technical Glossary
 
@@ -404,11 +427,10 @@ graph LR
 
 ## Actionable Takeaways
 
-1. **[Action Title]**: [Specific, measurable next step]
-2. **[Action Title]**: [Specific, measurable next step]
-3. **[Action Title]**: [Specific, measurable next step]
+- [ ] **[Action]**: [Specific, immediate next step]
+- [ ] **[Explore]**: [Resource, person, or idea from the video to follow up]
 
-[CONSTRAINTS]: Every paragraph carries at least one evidence anchor and one challenge. Match the speaker's register. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you". The body reads like a professional essay. No timestamps.`,
+[CONSTRAINTS]: Match the speakers' natural register (academic, corporate, or conversational). 100% factual retention for proper nouns and data points — never invent one. Ignore intros, sponsors, and filler. The body reads like a professional essay. No timestamps.`,
 
     // ─────────────────────────────────────────────────────────────────────────────
     // COMPLETE TRANSCRIPTION — Full structured verbatim notes
@@ -514,7 +536,8 @@ export const FORMAT_META: Readonly<Record<OutputFormat, { label: string; descrip
     },
     article: {
         label: 'Article',
-        description: 'Publication-ready long-form essay with deep dive, glossary, and citations',
+        description:
+            'Publication-ready long-form article — deep dive, tone analysis, critical nuance, glossary, and citations',
     },
     'complete-transcription': {
         label: 'Full Transcript',

@@ -472,3 +472,87 @@ describe('TranscriptDiskCache', () => {
         expect(adapter.remove).not.toHaveBeenCalledWith(expect.stringContaining(`${CACHE_DIR}/aaaaaaaaaaa`));
     });
 });
+
+describe('yt-dlp fallback wiring', () => {
+    const FALLBACK_TRANSCRIPT = {
+        fullText: 'fallback words',
+        segments: [{ start: 0, duration: 1.2, text: 'fallback words' }],
+        language: 'en',
+    };
+
+    /** Fake YtDlpTranscriptService with a controllable outcome. */
+    function makeYtdlp(outcome: TranscriptOutcome) {
+        return { fetchTranscriptOutcome: jest.fn(async () => outcome) };
+    }
+
+    function makeService(ytdlp: unknown, enabled: boolean) {
+        return new YouTubeTranscriptService(undefined, {
+            ytDlp: ytdlp as never,
+            getSettings: () => ({ enableYtDlpFallback: enabled }) as never,
+        });
+    }
+
+    beforeEach(() => {
+        jest.resetAllMocks();
+        // The native path dies exactly as it does live: OK playability, caption
+        // tracks served, download refused with an empty 200, innertube recovery
+        // bot-gated.
+        fetchPlayerResponse.mockResolvedValue(captionsResponse() as never);
+        fetchCaptionContent.mockResolvedValue('');
+        fetchInnertubePlayerResponse.mockRejectedValue(new Error('Sign in to confirm you are not a bot'));
+    });
+
+    it('recovers an unknown native failure through the wired fallback and caches it', async () => {
+        const ytdlp = makeYtdlp({ ok: true, transcript: FALLBACK_TRANSCRIPT });
+        const cache = { get: jest.fn().mockReturnValue(null), set: jest.fn() };
+        const service = new YouTubeTranscriptService(cache as never, {
+            ytDlp: ytdlp as never,
+            getSettings: () => ({ enableYtDlpFallback: true }) as never,
+        });
+
+        const outcome = await service.fetchTranscriptOutcome(VIDEO_ID);
+
+        expect(ytdlp.fetchTranscriptOutcome).toHaveBeenCalledWith(VIDEO_ID, undefined, undefined);
+        expect(outcome.ok).toBe(true);
+        if (outcome.ok) expect(outcome.transcript.fullText).toBe('fallback words');
+        expect(cache.set).toHaveBeenCalledWith(`transcript-${VIDEO_ID}`, FALLBACK_TRANSCRIPT, expect.any(Number));
+    });
+
+    it('surfaces the fallback failure copy for a refused video', async () => {
+        const ytdlp = makeYtdlp({
+            ok: false,
+            reason: 'unknown',
+            message: 'yt-dlp binary not runnable at "/opt/missing"',
+        });
+        const service = makeService(ytdlp, true);
+
+        const outcome = await service.fetchTranscriptOutcome(VIDEO_ID);
+
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) {
+            expect(outcome.message).toContain('yt-dlp binary not runnable');
+        }
+    });
+
+    it('keeps the no-captions outcome (metadata-only note) when the fallback also fails', async () => {
+        fetchPlayerResponse.mockResolvedValue({ playabilityStatus: { status: 'OK' } } as never);
+        const ytdlp = makeYtdlp({ ok: false, reason: 'unknown', message: 'yt-dlp failed' });
+        const service = makeService(ytdlp, true);
+
+        const outcome = await service.fetchTranscriptOutcome(VIDEO_ID);
+
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) expect(outcome.reason).toBe('no-captions');
+    });
+
+    it('never invokes the fallback when the toggle is off', async () => {
+        const ytdlp = makeYtdlp({ ok: true, transcript: FALLBACK_TRANSCRIPT });
+        const service = makeService(ytdlp, false);
+
+        const outcome = await service.fetchTranscriptOutcome(VIDEO_ID);
+
+        expect(ytdlp.fetchTranscriptOutcome).not.toHaveBeenCalled();
+        expect(outcome.ok).toBe(false);
+        if (!outcome.ok) expect(outcome.message).toContain('proof-of-origin');
+    });
+});

@@ -52,6 +52,9 @@ export const FORMAT_CONFIG: Readonly<Record<OutputFormat, FormatConfig>> = {
         expectedSections: [
             'Executive Summary',
             'The Deep Dive',
+            'Perspective & Tone Analysis',
+            'Contextual Implications',
+            'Critical Nuance',
             'Technical Glossary',
             'Resources & Citations',
             'Actionable Takeaways',

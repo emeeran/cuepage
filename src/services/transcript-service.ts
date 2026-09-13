@@ -206,15 +206,16 @@ export class YouTubeTranscriptService {
         }
 
         const outcome = await this.fetchTranscriptFromNetwork(videoId, language, signal);
+        const finalOutcome = outcome.ok ? outcome : await this.applyYtDlpFallback(outcome, videoId, language, signal);
 
-        if (outcome.ok) {
-            this.cache?.set(cacheKey, outcome.transcript, this.transcriptTTL);
+        if (finalOutcome.ok) {
+            this.cache?.set(cacheKey, finalOutcome.transcript, this.transcriptTTL);
             if (disk) {
-                await disk.set(videoId, language, outcome.transcript);
+                await disk.set(videoId, language, finalOutcome.transcript);
             }
         }
 
-        return outcome;
+        return finalOutcome;
     }
 
     /**
@@ -224,6 +225,29 @@ export class YouTubeTranscriptService {
     async getTranscript(videoId: string, language?: string, signal?: AbortSignal): Promise<TranscriptResult | null> {
         const outcome = await this.fetchTranscriptOutcome(videoId, language, signal);
         return outcome.ok ? outcome.transcript : null;
+    }
+
+    /**
+     * Last resort once every native caption path has been refused (YouTube's
+     * pot-token / bot gating): the opt-in yt-dlp fallback, when wired and
+     * enabled, is the one source that can still serve those videos. Its
+     * failure copy is more actionable than the native one — except for
+     * no-captions, which must survive as-is so a captionless video keeps
+     * producing its metadata-only note.
+     */
+    private async applyYtDlpFallback(
+        native: Extract<TranscriptOutcome, { ok: false }>,
+        videoId: string,
+        language?: string,
+        signal?: AbortSignal,
+    ): Promise<TranscriptOutcome> {
+        const ytdlp = this.options?.ytDlp;
+        const enabled = this.options?.getSettings?.()?.enableYtDlpFallback ?? false;
+        if (!ytdlp || !enabled) return native;
+
+        const fallback = await ytdlp.fetchTranscriptOutcome(videoId, language, signal);
+        if (!fallback.ok && native.reason === 'no-captions') return native;
+        return fallback;
     }
 
     /**
