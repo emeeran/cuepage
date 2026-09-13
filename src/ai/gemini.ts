@@ -15,6 +15,18 @@ function hasMediaFileData(body: GeminiRequestBody): boolean {
     return (body?.contents ?? []).some(content => (content?.parts ?? []).some(part => Boolean(part.fileData)));
 }
 
+/**
+ * Media-carrying requests spend minutes inside Google's server-side video
+ * ingestion before the API answers — a 1-hour video took ~67s to come back
+ * with its token-overflow 400, past the shared 60s text budget. Media requests
+ * get their own, larger window; the text-only degrade below still uses the
+ * normal budget.
+ */
+const MEDIA_INGEST_TIMEOUT_MS = 150_000;
+
+/** Matches the timeout error `fetchGeneration` throws when that window expires. */
+const REQUEST_TIMEOUT_MESSAGE = /request timed out after \d+ms/;
+
 export class GeminiProvider extends BaseAIProvider {
     readonly name = 'Google Gemini';
 
@@ -29,7 +41,32 @@ export class GeminiProvider extends BaseAIProvider {
 
             const endpoint = `${API_ENDPOINTS.GEMINI_BASE}/${this.model}:generateContent`;
             let body = this.createRequestBody(prompt, options);
-            let response = await this.fetchGeneration(endpoint, this.generationRequest(body), options);
+            const mediaAttached = hasMediaFileData(body);
+
+            let response: Response;
+            try {
+                response = await this.fetchGeneration(
+                    endpoint,
+                    this.generationRequest(body),
+                    options,
+                    mediaAttached ? MEDIA_INGEST_TIMEOUT_MS : undefined,
+                );
+            } catch (error) {
+                // Ingestion of a very long video can outlast even the raised
+                // window. When the video attachment is what made the request
+                // heavy, degrade to the transcript text immediately — the same
+                // recovery as the input-token-overflow retry below — instead of
+                // failing the provider. Caller cancellation stays untouched.
+                const timedOut = error instanceof Error && REQUEST_TIMEOUT_MESSAGE.test(error.message);
+                if (!mediaAttached || options?.signal?.aborted === true || !timedOut) throw error;
+                // eslint-disable-next-line no-console -- providers have no injected logger
+                console.warn(
+                    `[YouTube-to-Note] Gemini video ingestion timed out for ${this.model} — ` +
+                        'retrying with the transcript text only.',
+                );
+                body = this.baseRequestBody(prompt, options);
+                response = await this.fetchGeneration(endpoint, this.generationRequest(body), options);
+            }
 
             // A 400 caused by the attached video exceeding the model's input-token
             // budget is retried once without the media: the transcript text alone

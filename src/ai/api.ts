@@ -28,7 +28,7 @@ export const API_ENDPOINTS = {
  * both this map and the curated lists below.
  */
 export const AI_MODELS = {
-    GEMINI: 'gemini-2.5-flash',
+    GEMINI: 'gemini-flash-lite-latest',
     GROQ: 'openai/gpt-oss-120b',
     HUGGINGFACE: 'Qwen/Qwen3.8-27B',
     OPENROUTER: 'google/gemini-2.5-flash',
@@ -48,7 +48,20 @@ export type ProviderModelEntry = {
  */
 export const PROVIDER_MODEL_OPTIONS: Record<string, ProviderModelEntry[]> = {
     'Google Gemini': [
-        // Gemini 2.5 Flash — Best price/performance (RECOMMENDED)
+        // Gemini 3.x — current generation. The two aliases auto-track the
+        // newest of each tier and also match the video-capability regex in
+        // GeminiProvider (ids starting "gemini-flash" do; "gemini-3.x" do not,
+        // which is why they are listed here explicitly).
+        { name: 'gemini-flash-lite-latest', supportsAudioVideo: true },
+        { name: 'gemini-flash-latest', supportsAudioVideo: true },
+        { name: 'gemini-3.8-flash-lite', supportsAudioVideo: true },
+        { name: 'gemini-3.8-flash', supportsAudioVideo: true },
+        { name: 'gemini-3.7-flash', supportsAudioVideo: true },
+        { name: 'gemini-3.6-flash', supportsAudioVideo: true },
+        { name: 'gemini-3.5-flash', supportsAudioVideo: true },
+        { name: 'gemini-3.5-flash-lite', supportsAudioVideo: true },
+
+        // Gemini 2.5 Flash — previous generation price/performance
         { name: 'gemini-2.5-flash', supportsAudioVideo: true },
         { name: 'gemini-2.5-flash-preview-05-20', supportsAudioVideo: true },
         { name: 'gemini-2.5-flash-lite-preview-06-17', supportsAudioVideo: true },

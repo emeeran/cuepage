@@ -52,7 +52,11 @@ multimodal ingestion) when the model supports it. When such a media-carrying req
 rejected with an input-token-overflow 400 (a long video can exceed the model's 1M-token
 input cap on server-side ingestion alone — the text prompt is capped near 40k tokens), it
 is retried **once** text-only: no `fileData`, no video-analyzer `systemInstruction`, same
-timeout + signal. Other 400s, already-text-only requests, and an exhausted retry keep the
+timeout + signal. Ingestion latency scales with video length (a 1-hour video took ~67s to
+come back with that 400 — verified live 2026-09-13), so media-carrying requests get a
+raised window (`MEDIA_INGEST_TIMEOUT_MS`, 150s, via a `fetchGeneration` timeout override),
+and a timeout of a media-carrying request degrades to the same text-only retry instead of
+failing the provider (a text-only request never degrades on timeout). Other 400s, already-text-only requests, and an exhausted retry keep the
 detailed error. Connection-level fetch failures are wrapped by `BaseAIProvider.fetchGeneration`
 as `<Provider>: network error reaching <host> — …`; aborts and timeouts keep their existing
 shapes, and Ollama's unreachable copy is endpoint-aware (cloud ≠ "install local Ollama").
@@ -170,14 +174,14 @@ refuses to publish unless the tag, `package.json` and `manifest.json` versions a
 
 ## Testing
 
-Jest + ts-jest + jsdom. **23 suites, 487 tests** (snapshot of `npx jest` on 2026-09-12 —
+Jest + ts-jest + jsdom. **23 suites, 491 tests** (snapshot of `npx jest` on 2026-09-13 —
 re-run it for the current count before quoting it; a parallel agent may be adding specs).
 
 - `tests/unit/pipeline.spec.ts` (38) — `processYouTubeVideo` end-to-end, incl. aggregate
   failure attribution and the per-provider reason caps (240 chars / 1500 total)
-- `tests/unit/ai-providers.spec.ts` (62) — all six `src/ai/*` clients, incl. the Gemini
-  text-only overflow retry, network-error wrapping, Ollama/HF error copy, and the HF
-  router-v1 request/response shapes plus its live `listModels` filter
+- `tests/unit/ai-providers.spec.ts` (64) — all six `src/ai/*` clients, incl. the Gemini
+  text-only overflow retry + ingestion-timeout degrade, network-error wrapping, Ollama/HF
+  error copy, and the HF router-v1 request/response shapes plus its live `listModels` filter
 - `tests/unit/url-parity.spec.ts` (52) — plugin vs extension URL acceptance
 - `tests/unit/youtube-modal-utils.spec.ts` (32) — batch parse/dedupe/cap, failure retry
 - `tests/unit/services/transcript-outcome.spec.ts` (37) — typed failures + innertube fallback

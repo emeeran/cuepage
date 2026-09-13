@@ -169,7 +169,10 @@ export class YouTubeUrlModal extends BaseModal {
         const lastModel = UserPreferencesService.getPreference('lastModel');
 
         this.selectedProvider = lastProvider ?? 'Google Gemini';
-        this.selectedModel = preferredModel ?? lastModel ?? 'gemini-2.5-pro';
+        // The alias auto-tracks Google's newest flash-lite (the economical
+        // tier) and, starting with "flash", matches the provider's
+        // video-capability regex — so fileData ingestion still applies.
+        this.selectedModel = preferredModel ?? lastModel ?? 'gemini-flash-lite-latest';
         this.format = lastFormat;
 
         UserPreferencesService.updateLastUsed({

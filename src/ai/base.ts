@@ -143,8 +143,13 @@ export abstract class BaseAIProvider implements AIProvider {
      * timeout is rethrown as a provider-labelled Error (same shape as
      * `fetchWithTimeout`) instead of a bare abort.
      */
-    protected async fetchGeneration(url: string, init: RequestInit, options?: AIRequestOptions): Promise<Response> {
-        const timeoutMs = this.requestTimeoutMs;
+    protected async fetchGeneration(
+        url: string,
+        init: RequestInit,
+        options?: AIRequestOptions,
+        timeoutMsOverride?: number,
+    ): Promise<Response> {
+        const timeoutMs = timeoutMsOverride ?? this.requestTimeoutMs;
         try {
             return await fetch(url, {
                 ...init,

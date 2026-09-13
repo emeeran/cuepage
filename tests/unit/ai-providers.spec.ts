@@ -159,7 +159,7 @@ describe('GeminiProvider', () => {
     });
 
     it('includes the prompt text in the request body', async () => {
-        await new GeminiProvider(KEY).process(PROMPT);
+        await new GeminiProvider(KEY, 'gemini-2.5-flash').process(PROMPT);
 
         const { url, init } = lastCall(fetchMock);
         expect(url).toBe(`${API_ENDPOINTS.GEMINI_BASE}/gemini-2.5-flash:generateContent`);
@@ -281,6 +281,33 @@ describe('GeminiProvider', () => {
             );
             expect(fetchMock).toHaveBeenCalledTimes(1);
             expect(warnSpy).not.toHaveBeenCalled();
+        });
+
+        it('degrades to text-only when video ingestion outlasts the timeout window', async () => {
+            // Google can spend minutes ingesting a long video server-side; the
+            // media request gets a raised window, and a timeout of that window
+            // recovers through the transcript text instead of failing.
+            fetchMock.mockRejectedValueOnce(
+                new Error('Google Gemini: request timed out after 150000ms. Try again or use a shorter video.'),
+            );
+            fetchMock.mockResolvedValueOnce(jsonResponse(200, GEMINI_BODY));
+
+            await expect(new GeminiProvider(KEY).process(VIDEO_PROMPT)).resolves.toBe('gemini says hi');
+
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+            expect(callBody(fetchMock, 0).contents[0]?.parts.some(part => part.fileData)).toBe(true);
+            expect(callBody(fetchMock, 1).contents[0]?.parts.some(part => part.fileData)).toBe(false);
+            expect(callBody(fetchMock, 1).systemInstruction).toBeUndefined();
+            expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('text only'));
+        });
+
+        it('does not degrade a text-only request on timeout', async () => {
+            fetchMock.mockRejectedValueOnce(
+                new Error('Google Gemini: request timed out after 60000ms. Try again or use a shorter video.'),
+            );
+
+            await expect(new GeminiProvider(KEY).process(PROMPT)).rejects.toThrow('request timed out');
+            expect(fetchMock).toHaveBeenCalledTimes(1);
         });
 
         it('does not retry when the request was already text-only', async () => {

@@ -7,6 +7,10 @@
 /** Curated display name overrides for well-known models */
 const MODEL_DISPLAY_OVERRIDES: Readonly<Record<string, string>> = {
     // Gemini
+    'gemini-flash-lite-latest': 'Gemini Flash Lite (Latest)',
+    'gemini-flash-latest': 'Gemini Flash (Latest)',
+    'gemini-3.8-flash-lite': 'Gemini Flash Lite 3.8',
+    'gemini-3.8-flash': 'Gemini Flash 3.8',
     'gemini-2.5-pro': 'Gemini Pro 2.5',
     'gemini-2.5-flash': 'Gemini Flash 2.5',
     'gemini-1.5-pro': 'Gemini Pro 1.5',
