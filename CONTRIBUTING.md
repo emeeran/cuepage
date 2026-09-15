@@ -116,7 +116,7 @@ Store — see `extension/PUBLISH.md`.
 `AUDIT.md` is the running record: what was found, what's fixed (with the date and branch),
 and what's deliberately left open — streaming, the ESLint 9 migration, and the smaller
 accepted risks. Read its **Remaining / deferred** section before picking up work, and update
-it (and `CLAUDE.md`) in the same PR that changes the code.
+it in the same PR that changes the code.
 
 ## Reporting issues
 

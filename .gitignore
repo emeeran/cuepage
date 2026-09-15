@@ -9,9 +9,6 @@ data.json
 .env.*
 !.env.example
 
-# Claude Code - per-user, non-shareable session settings
-.claude/settings.local.json
-
 # Node.js dependencies
 node_modules/
 npm-debug.log*

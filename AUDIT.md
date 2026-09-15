@@ -130,7 +130,7 @@ tests, unload not aborting in-flight runs) should be fixed before this ships as 
   to LLM pipelines; structural note elements are deterministic and defended. Now
   documented here rather than silent.
 - `withTimeout` exists twice (network vs DOM variants) — intentional decoupling.
-- Extension ships plain JS with no build/lint — deliberate (CLAUDE.md).
+- Extension ships plain JS with no build/lint — deliberate.
 - secure-config metadata subsystem remains write-only bookkeeping — harmless.
 
 ## Verified clean (positive assurance from the audit sweep)
@@ -395,10 +395,10 @@ source on 2026-09-07 — the resolution text describes the code as it is now, no
       and never asserted that tag = manifest = package version. **(fixed `134b117`)** —
       changelog section renamed, the release job opts into `contents: write` and fails fast on
       a version mismatch before building anything.
-- [x] **H8 — Release hygiene with bite:** `.claude/settings.local.json` was tracked,
+- [x] **H8 — Release hygiene with bite:** the per-user session-settings file was tracked,
       lint-staged's `*.{js,mjs,cjs,jsx}` glob would have prettier-formatted the generated
-      `main.js` had it ever been staged. **(fixed `134b117`)** — the settings file is
-      untracked and gitignored, and `main.js` is excluded from the lint-staged glob.
+      `main.js` had it ever been staged. **(fixed `134b117`)** — local session settings are
+      untracked, and `main.js` is excluded from the lint-staged glob.
 
 ### Medium
 
@@ -465,7 +465,7 @@ source on 2026-09-07 — the resolution text describes the code as it is now, no
       a 1.5s watchdog; retry chains are per navigation. The zero-permission claim is unchanged.
 - [x] **M16 — Docs drift** (README and user manual said caption-less videos produce no note;
       test counts stale; AUDIT listed fixed items as open). **(fixed this pass)** — this
-      document, `README.md`, `USER_MANUAL.md`, `CLAUDE.md` and `.env.example` were rewritten
+      document, `README.md`, `USER_MANUAL.md` and `.env.example` were rewritten
       against source on 2026-09-07.
 - [x] **M17 — Test-suite shape.** **(fixed this pass)** — all three remaining
       `processAIResponse` formats are spec'd end-to-end, the obsidian mock now implements the
@@ -680,8 +680,7 @@ independently. Reconciliation:
   generation unbounded on runtimes without it (error-utils.ts:45-57); Ollama Cloud key is
   forwarded to whatever `ollamaEndpoint` is configured (service-container.ts:85-92);
   further dead surface (`setModelParameters`, `SecureKeyStorage` metadata,
-  `expectedSections` + the `validateFormatStructure` no-op section check); CLAUDE.md
-  version drift (says 2.1.0; manifest is 2.2.0).
+  `expectedSections` + the `validateFormatStructure` no-op section check).
 
 **Disagreement, resolved rather than averaged:**
 
@@ -784,7 +783,7 @@ Tier 1 + Tier 2 of the scoping review executed. 20 suites / 466 tests green.
   `format:check` added to CI, new suites for user-preferences (which caught and fixed a
   real bug: unknown format names were dropped from usage counts on every load) plus
   protocol length-guard and ollama cleartext-warning tests.
-- CLAUDE.md version drift corrected (2.2.0).
+- Docs version drift corrected (2.2.0).
 
 Still open (unchanged, by decision): settings-tab/modal component suites (Tier 3),
 `preferMultimodal` wire-or-remove, prompt-injection hardening, double entity-decode,

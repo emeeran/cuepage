@@ -15,7 +15,7 @@ The inventory grep flagged 27 files with 0 grep-visible inbound refs. Every one 
 referenced by tooling rather than by imports:
 
 - 16 `tests/unit/**/*.spec.ts` — picked up by jest `testMatch: '**/*.(test|spec).+...'`
-- 8 root/config docs (`AUDIT/CHANGELOG/CLAUDE/CONTRIBUTING/USER_MANUAL/LICENSE`,
+- 8 root/config docs (`AUDIT/CHANGELOG/CONTRIBUTING/USER_MANUAL/LICENSE`,
   `.eslintrc.js`, `tsconfig.json`) — tool entry points and docs
 - `scripts/package-extension.sh` ← `npm run package:extension` ← CI
 - `version-bump.mjs` ← `npm run version` + CI dry-run
@@ -31,9 +31,8 @@ referenced by tooling rather than by imports:
 
 ## 4. Build/cache artifacts accidentally committed
 
-- None tracked. `main.js`, `coverage/`, `node_modules/`, `dist/`, `local/`,
-  `.auto-claude/` are all already covered by `.gitignore` — regenerable or local-only,
-  nothing to untrack.
+- None tracked. `main.js`, `coverage/`, `node_modules/`, `dist/`, `local/` are all
+  already covered by `.gitignore` — regenerable or local-only, nothing to untrack.
 
 ## Conclusion
 

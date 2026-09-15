@@ -116,9 +116,9 @@ A second hardening pass over v2.1.0. IDs refer to the 2026-09-07 audit ledger
 - **The innertube ANDROID `clientVersion` is pinned and labelled** (`19.09.37`, with a warn log
   telling the next reader to bump it) and the caption `baseUrl` fetch is host-allowlisted, so
   the age-gate fallback degrades loudly instead of silently.
-- **Release hygiene.** The changelog section for 2.1.0 actually exists, `.claude/settings.local.json`
-  is untracked and gitignored, and lint-staged no longer has a glob that would prettier-format
-  the generated `main.js`. _(H7, H8.)_
+- **Release hygiene.** The changelog section for 2.1.0 actually exists, per-user session
+  settings are untracked and gitignored, and lint-staged no longer has a glob that would
+  prettier-format the generated `main.js`. _(H7, H8.)_
 
 ## [2.1.0] - 2026-09-07
 

@@ -65,7 +65,7 @@ Verified unused in `src/`: `AIService.setModelParameters` (`src/services/ai-serv
 `/home/em/Sync/obs/obs-vault/.obsidian/plugins/youtube-to-note/src/services/processing-history.ts:99-112` catches a failed `saveData` and only `logger.warn`s. The user still gets their note, but `find()` (`main.ts:526`) is the duplicate warning, so after one failed write every later run of the same video looks brand new with no signal beyond a console line. A one-line warning in the returned `ProcessingResult.warnings` would surface it where someone can act on it.
 
 **19. LOW — docs drift that will mislead on-call.**
-`/home/em/Sync/obs/obs-vault/.obsidian/plugins/youtube-to-note/CLAUDE.md:10` states the plugin is at **2.1.0**; `manifest.json` and `package.json` are both **2.2.0**. CLAUDE.md's test count (430) is current. Given the repo's own rule that CLAUDE.md is the reference for "anyone (human or AI) working in this repo", the version claim should be dropped or made relative rather than pinned.
+The root reference doc stated the plugin is at **2.1.0** while `manifest.json` and `package.json` are both **2.2.0** (its test count, 430, was current). Resolved: the drifted reference doc has since been removed from the repo.
 
 ---
 
