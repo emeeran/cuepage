@@ -416,6 +416,9 @@ export default class YoutubeClipperPlugin extends Plugin {
             this.modalOpen = true;
             modal.open();
         } catch (error) {
+            // open() threw before the modal existed — release the slot so the
+            // next attempt isn't blocked until reload.
+            this.modalOpen = false;
             handleError(error as Error, 'Opening YouTube URL modal');
         }
     }
