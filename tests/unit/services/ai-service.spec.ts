@@ -50,29 +50,13 @@ describe('AIService', () => {
 
     it('should throw error when no providers are provided', () => {
         expect(() => {
-            new AIService([], mockSettings);
+            new AIService([]);
         }).toThrow('At least one AI provider is required');
-    });
-
-    describe('process', () => {
-        beforeEach(() => {
-            aiService = new AIService(mockProviders, mockSettings);
-        });
-
-        it('should process prompt with first provider', async () => {
-            const result = await aiService.process('test prompt');
-            expect(result.content).toBe('Test response from Gemini');
-            expect(result.provider).toBe('Google Gemini');
-        });
-
-        it('should throw on empty prompt', async () => {
-            await expect(aiService.process('')).rejects.toThrow('Valid prompt is required');
-        });
     });
 
     describe('processWith', () => {
         beforeEach(() => {
-            aiService = new AIService(mockProviders, mockSettings);
+            aiService = new AIService(mockProviders);
         });
 
         it('should process with specific provider', async () => {
@@ -95,7 +79,7 @@ describe('AIService', () => {
 
     describe('getProviderModels', () => {
         beforeEach(() => {
-            aiService = new AIService(mockProviders, mockSettings);
+            aiService = new AIService(mockProviders);
         });
 
         it('should return the curated models for a known provider', () => {

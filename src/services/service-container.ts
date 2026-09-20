@@ -11,28 +11,19 @@ import { OllamaProvider } from '../ai/ollama';
 import { OllamaCloudProvider } from '../ai/ollama-cloud';
 import { OpenRouterProvider } from '../ai/openrouter';
 import { YouTubeVideoService } from '../video-data';
-import {
-    ServiceContainer as IServiceContainer,
-    YouTubePluginSettings,
-    AIService as IAIService,
-    AIProvider,
-    VideoDataService,
-    FileService,
-    CacheService,
-    PromptService,
-} from '../types';
+import { YouTubePluginSettings, AIProvider } from '../types';
 import { AI_MODELS } from '../ai/api';
 import { SecureConfigService } from '../secure-config';
 
 /**
  * Simplified service container for the YouTube to Note plugin
  */
-export class ServiceContainer implements IServiceContainer {
-    private _aiService?: IAIService;
-    private _videoService?: VideoDataService;
-    private _fileService?: FileService;
-    private _cacheService?: CacheService;
-    private _promptService?: PromptService;
+export class ServiceContainer {
+    private _aiService?: AIService;
+    private _videoService?: YouTubeVideoService;
+    private _fileService?: ObsidianFileService;
+    private _cacheService?: MemoryCacheService;
+    private _promptService?: AIPromptService;
     private _transcriptDiskCache?: TranscriptDiskCache;
 
     constructor(
@@ -46,7 +37,7 @@ export class ServiceContainer implements IServiceContainer {
         private pluginDir?: string,
     ) {}
 
-    get aiService(): IAIService {
+    get aiService(): AIService {
         if (this._aiService) return this._aiService;
 
         // Resolve keys centrally through SecureConfigService so that legacy
@@ -91,11 +82,11 @@ export class ServiceContainer implements IServiceContainer {
             ),
         );
 
-        this._aiService = new AIService(providers, this.settings);
+        this._aiService = new AIService(providers);
         return this._aiService;
     }
 
-    get videoService(): VideoDataService {
+    get videoService(): YouTubeVideoService {
         if (!this._videoService) {
             this._videoService = new YouTubeVideoService(this.cacheService, {
                 // Read settings lazily so toggles (e.g. persistTranscriptCache)
@@ -130,21 +121,21 @@ export class ServiceContainer implements IServiceContainer {
         this.cacheService?.clear();
     }
 
-    get fileService(): FileService {
+    get fileService(): ObsidianFileService {
         if (!this._fileService) {
             this._fileService = new ObsidianFileService(this.app);
         }
         return this._fileService;
     }
 
-    get cacheService(): CacheService {
+    get cacheService(): MemoryCacheService {
         if (!this._cacheService) {
             this._cacheService = new MemoryCacheService();
         }
         return this._cacheService;
     }
 
-    get promptService(): PromptService {
+    get promptService(): AIPromptService {
         if (!this._promptService) {
             this._promptService = new AIPromptService();
         }
@@ -170,12 +161,7 @@ export class ServiceContainer implements IServiceContainer {
         if (this._aiService && typeof this._aiService.cleanup === 'function') {
             this._aiService.cleanup();
         }
-        if (this._videoService && typeof this._videoService.cleanup === 'function') {
-            this._videoService.cleanup();
-        }
-        if (this._cacheService && typeof this._cacheService.destroy === 'function') {
-            this._cacheService.destroy();
-        }
+        this._cacheService?.clear();
 
         this._aiService = undefined;
         this._videoService = undefined;
@@ -184,12 +170,5 @@ export class ServiceContainer implements IServiceContainer {
         this._promptService = undefined;
         // The disk cache is intentionally NOT cleared here: it exists to spare
         // YouTube refetches across reloads. Use clearTranscriptCache() instead.
-    }
-
-    /**
-     * Cleanup method to be called when plugin is unloaded
-     */
-    cleanup(): void {
-        this.clearServices();
     }
 }

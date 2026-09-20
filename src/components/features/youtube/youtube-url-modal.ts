@@ -1,6 +1,6 @@
 /* eslint-disable max-lines */
 import { BaseModal } from '../../common/base-modal';
-import { ErrorHandler } from '../../../services/error-handler';
+import { handleError } from '../../../services/error-handler';
 import { logger } from '../../../services/logger';
 import { MESSAGES } from '../../../constants/index';
 import { PROVIDER_MODEL_OPTIONS } from '../../../ai/api';
@@ -59,7 +59,7 @@ export interface YouTubeUrlModalOptions {
     onOpenFile?: (filePath: string) => Promise<void>;
     /**
      * Called from the modal's onClose so the owner can release the single-modal
-     * slot it claimed (see ModalManager). Without this, the flag set before
+     * slot it claimed (see the plugin's modalOpen flag). Without this, the flag set before
      * `open()` would never clear and every later open would look like a dupe.
      */
     onModalClosed?: () => void;
@@ -422,7 +422,7 @@ export class YouTubeUrlModal extends BaseModal {
             const provider = this.selectedProvider ?? 'Google Gemini';
             const model = this.selectedModel ?? 'Default';
             aiSummary.textContent = `${provider}`;
-            aiSummary.title = `${provider} • ${formatModelNameWithMultimodal(provider, model)}`;
+            aiSummary.title = `${provider} • ${formatModelNameWithMultimodal(model)}`;
         };
 
         const toggleAI = () => {
@@ -752,7 +752,7 @@ export class YouTubeUrlModal extends BaseModal {
             if (!this.modelSelect) return;
             const option = this.modelSelect.createEl('option');
             option.value = model;
-            option.textContent = formatModelNameWithMultimodal(currentProvider, model);
+            option.textContent = formatModelNameWithMultimodal(model);
             option.style.cssText = `
                 color: var(--text-normal);
                 background: var(--background-primary);
@@ -1434,7 +1434,7 @@ export class YouTubeUrlModal extends BaseModal {
         try {
             await this.options.onOpenFile(filePath);
         } catch (error) {
-            ErrorHandler.handle(error as Error, 'Opening file');
+            handleError(error as Error, 'Opening file');
         }
     }
 
@@ -1625,7 +1625,7 @@ export class YouTubeUrlModal extends BaseModal {
                 await this.options.onOpenFile(this.processedFilePath);
                 this.close();
             } catch (error) {
-                ErrorHandler.handle(error as Error, 'Opening file');
+                handleError(error as Error, 'Opening file');
             }
         }
     }
@@ -1645,7 +1645,7 @@ export class YouTubeUrlModal extends BaseModal {
                     }, 1500);
                 }
             } catch (error) {
-                ErrorHandler.handle(error as Error, 'Copying path to clipboard');
+                handleError(error as Error, 'Copying path to clipboard');
             }
         }
     }
@@ -1715,7 +1715,7 @@ export class YouTubeUrlModal extends BaseModal {
         if (YouTubeUrlModal.activeInstance === this) {
             YouTubeUrlModal.activeInstance = undefined;
         }
-        // Hand the single-modal slot back (ModalManager) before the DOM goes.
+        // Hand the single-modal slot back (the plugin's modalOpen flag) before the DOM goes.
         this.options.onModalClosed?.();
         super.onClose();
     }

@@ -1,5 +1,3 @@
-import { CacheService } from '../../types';
-
 /**
  * Simple in-memory cache with TTL support
  */
@@ -9,23 +7,11 @@ interface CacheItem<T> {
     expiresAt: number;
 }
 
-interface CacheConfig {
-    maxSize: number;
-    defaultTTL: number;
-}
+const MAX_SIZE = 100;
+const DEFAULT_TTL = 300000; // 5 minutes
 
-const DEFAULT_CONFIG: CacheConfig = {
-    maxSize: 100,
-    defaultTTL: 300000, // 5 minutes
-};
-
-export class MemoryCacheService implements CacheService {
+export class MemoryCacheService {
     private cache: Map<string, CacheItem<unknown>> = new Map();
-    private config: CacheConfig;
-
-    constructor(config: Partial<CacheConfig> = {}) {
-        this.config = { ...DEFAULT_CONFIG, ...config };
-    }
 
     get<T>(key: string): T | null {
         const item = this.cache.get(key);
@@ -42,11 +28,11 @@ export class MemoryCacheService implements CacheService {
         return item.data as T;
     }
 
-    set<T>(key: string, data: T, ttl?: number): void {
-        const expiresAt = Date.now() + (ttl ?? this.config.defaultTTL);
+    set<T>(key: string, data: T, ttl: number = DEFAULT_TTL): void {
+        const expiresAt = Date.now() + ttl;
 
         // Evict oldest item if at capacity
-        if (this.cache.size >= this.config.maxSize && !this.cache.has(key)) {
+        if (this.cache.size >= MAX_SIZE && !this.cache.has(key)) {
             const firstKey = this.cache.keys().next().value;
             if (firstKey) {
                 this.cache.delete(firstKey);
@@ -56,15 +42,7 @@ export class MemoryCacheService implements CacheService {
         this.cache.set(key, { data, expiresAt });
     }
 
-    delete(key: string): boolean {
-        return this.cache.delete(key);
-    }
-
     clear(): void {
         this.cache.clear();
-    }
-
-    destroy(): void {
-        this.clear();
     }
 }

@@ -116,3 +116,6 @@ temp/
 
 # Local-only app-description docs (generated, not for commit)
 local/
+
+# Plugin runtime cache (transcripts)
+/cache/

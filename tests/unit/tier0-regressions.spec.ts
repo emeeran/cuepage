@@ -76,7 +76,7 @@ describe('Tier 0 — AIService.processWith restores the overridden model', () =>
 
     it('restores the previous model after each override', async () => {
         const provider = makeProvider();
-        const service = new AIService([provider], makeSettings());
+        const service = new AIService([provider]);
 
         const first = await service.processWith('Solo', 'prompt one', 'override-a');
         expect(first.model).toBe('override-a');
@@ -87,9 +87,10 @@ describe('Tier 0 — AIService.processWith restores the overridden model', () =>
         expect(provider.model).toBe('original-model');
 
         // …so the third, plain call sees the original model again.
-        const third = await service.process('plain prompt');
+        const third = await service.processWith('Solo', 'plain prompt');
         expect(third.model).toBe('original-model');
-        expect(provider.process).toHaveBeenLastCalledWith('plain prompt');
+        // processWith always passes the options slot through (undefined here).
+        expect(provider.process).toHaveBeenLastCalledWith('plain prompt', undefined);
     });
 
     it('uses the override for the duration of the request, not before/after', async () => {
@@ -99,11 +100,11 @@ describe('Tier 0 — AIService.processWith restores the overridden model', () =>
             observed.push(provider.model);
             return 'content';
         });
-        const service = new AIService([provider], makeSettings());
+        const service = new AIService([provider]);
 
         await service.processWith('Solo', 'prompt', 'override-a');
         await service.processWith('Solo', 'prompt', 'override-b');
-        await service.process('plain');
+        await service.processWith('Solo', 'plain');
 
         expect(observed).toEqual(['override-a', 'override-b', 'original-model']);
     });
@@ -113,7 +114,7 @@ describe('Tier 0 — AIService.processWith restores the overridden model', () =>
         provider.process = jest.fn(async () => {
             throw new Error('provider exploded');
         });
-        const service = new AIService([provider], makeSettings());
+        const service = new AIService([provider]);
 
         await expect(service.processWith('Solo', 'prompt', 'override-a', undefined, false)).rejects.toThrow(
             'provider exploded',
@@ -123,7 +124,7 @@ describe('Tier 0 — AIService.processWith restores the overridden model', () =>
 
     it('tolerates a provider that cannot change model at all', async () => {
         const provider: AIProvider = { name: 'Static', model: 'fixed', process: async () => 'content' };
-        const service = new AIService([provider], makeSettings());
+        const service = new AIService([provider]);
 
         await expect(service.processWith('Static', 'prompt', 'override-a')).resolves.toEqual({
             content: 'content',

@@ -1,10 +1,10 @@
 import { requestUrl } from 'obsidian';
 import { API_ENDPOINTS } from './ai/api';
-import { ErrorHandler } from './services/error-handler';
 import { MESSAGES } from './constants/index';
 import { ValidationUtils } from './validation';
-import { TranscriptOutcome, VideoDataService, VideoData, CacheService, YouTubePluginSettings } from './types';
+import { TranscriptOutcome, VideoData, YouTubePluginSettings } from './types';
 import { YouTubeTranscriptService } from './services/transcript-service';
+import { MemoryCacheService } from './services/cache/memory-cache';
 import { TranscriptDiskCache } from './services/transcript-cache';
 import { YtDlpTranscriptService } from './services/ytdlp-transcript';
 import {
@@ -72,13 +72,13 @@ export interface VideoServiceOptions {
     diskCache?: TranscriptDiskCache;
 }
 
-export class YouTubeVideoService implements VideoDataService {
+export class YouTubeVideoService {
     private readonly metadataTTL = 1000 * 60 * 30; // 30 minutes
     public transcriptService: YouTubeTranscriptService;
     private diskCache?: TranscriptDiskCache;
 
     constructor(
-        private cache?: CacheService,
+        private cache?: MemoryCacheService,
         options: VideoServiceOptions = {},
     ) {
         this.diskCache = options.diskCache;
@@ -182,7 +182,7 @@ export class YouTubeVideoService implements VideoDataService {
         } catch (error) {
             // A cancelled run unwinds as a cancellation, not as a friendly error.
             if (error instanceof RequestAbortedError) throw error;
-            throw ErrorHandler.createUserFriendlyError(error as Error, 'fetch video data');
+            throw new Error(`Failed to fetch video data: ${(error as Error).message}`);
         }
     }
 

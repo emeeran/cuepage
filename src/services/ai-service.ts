@@ -3,7 +3,7 @@
  * Handles provider management, request processing, and fallback strategies
  */
 
-import { AIProvider, AIRequestOptions, AIResponse, YouTubePluginSettings } from '../types';
+import { AIProvider, AIRequestOptions, AIResponse } from '../types';
 import { PROVIDER_MODEL_OPTIONS } from '../ai/api';
 import { logger } from './logger';
 
@@ -12,31 +12,11 @@ export class AIService {
     private readonly modelCacheTTL = 1000 * 60 * 60; // 1 hour
     private modelCache = new Map<string, { models: string[]; ts: number }>();
 
-    constructor(
-        providers: AIProvider[],
-        private settings: YouTubePluginSettings,
-    ) {
+    constructor(providers: AIProvider[]) {
         if (!providers || providers.length === 0) {
             throw new Error('At least one AI provider is required');
         }
         providers.forEach(p => this.providerMap.set(p.name, p));
-    }
-
-    /**
-     * Process prompt with the first available provider
-     */
-    async process(prompt: string, _images?: (string | ArrayBuffer)[]): Promise<AIResponse> {
-        if (!prompt || typeof prompt !== 'string') {
-            throw new Error('Valid prompt is required');
-        }
-
-        const provider = this.getFirstProvider();
-        const content = await provider.process(prompt);
-        return {
-            content,
-            provider: provider.name,
-            model: provider.model || 'default',
-        };
     }
 
     /**
@@ -186,13 +166,6 @@ export class AIService {
     }
 
     /**
-     * Update settings
-     */
-    updateSettings(newSettings: YouTubePluginSettings): void {
-        this.settings = newSettings;
-    }
-
-    /**
      * Apply generation parameters (maxTokens / temperature) to every provider.
      */
     setModelParameters(params: { maxTokens?: number; temperature?: number }): void {
@@ -223,16 +196,5 @@ export class AIService {
             }
         }
         this.providerMap.clear();
-    }
-
-    /**
-     * Get the first available provider
-     */
-    private getFirstProvider(): AIProvider {
-        const first = this.providerMap.values().next().value;
-        if (!first) {
-            throw new Error('No AI providers available');
-        }
-        return first;
     }
 }
