@@ -5,7 +5,6 @@
 export const MESSAGES = {
     PROCESSING: 'Processing YouTube video...',
     SUCCESS: (title: string) => `Successfully processed: ${title}`,
-    OPENED_FILE: (filename: string) => `Opened: ${filename}`,
 
     ERRORS: {
         INVALID_URL:
@@ -23,12 +22,8 @@ export const MESSAGES = {
         ENTER_URL: 'Please enter a YouTube URL',
         VIDEO_ID_EXTRACTION: 'Could not extract video ID from URL. Please check the URL format.',
         NETWORK_ERROR: 'Network error occurred. Please check your internet connection and try again.',
-        TIMEOUT_ERROR: 'Request timed out. The server may be overloaded. Please try again.',
-        CONNECTION_REFUSED: 'Could not connect to the AI service. Please check if the service is running.',
-        INVALID_RESPONSE: 'Received an invalid response from the AI service. Please try again.',
         TRANSCRIPT_UNAVAILABLE: 'Video transcript is not available. ' + 'This video may not have captions enabled.',
         VIDEO_PRIVATE: 'This video is private or unavailable. Please check the URL.',
-        VIDEO_REGION_BLOCKED: 'This video is not available in your region.',
         // Quota and billing errors
         QUOTA_EXCEEDED: (provider: string) =>
             `${provider} API quota exceeded. Please check your plan and billing details, or try again later.`,

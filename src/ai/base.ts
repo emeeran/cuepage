@@ -128,15 +128,6 @@ export abstract class BaseAIProvider implements AIProvider {
     }
 
     /**
-     * Build the AbortSignal for a provider fetch. Combines the caller's signal
-     * (when one was threaded down) with an optional timeout. Returns
-     * `undefined` when neither applies so existing behavior is unchanged.
-     */
-    protected requestSignal(options?: { timeoutMs?: number; signal?: AbortSignal }): AbortSignal | undefined {
-        return createAbortSignal(options);
-    }
-
-    /**
      * Run a generation request (`process` / `processWithImage`) under a hard
      * timeout, so a hung provider cannot pin the run forever. The caller's
      * signal still wins: an explicit cancellation propagates untouched, while a
@@ -153,7 +144,7 @@ export abstract class BaseAIProvider implements AIProvider {
         try {
             return await fetch(url, {
                 ...init,
-                signal: this.requestSignal({ timeoutMs, signal: options?.signal }),
+                signal: createAbortSignal({ timeoutMs, signal: options?.signal }),
             });
         } catch (error) {
             if (isTimeoutAbort(error)) {
@@ -194,7 +185,7 @@ export abstract class BaseAIProvider implements AIProvider {
             // `RequestInit.signal` may be null in the DOM typings — normalize it.
             return await fetch(url, {
                 ...init,
-                signal: this.requestSignal({ timeoutMs, signal: init.signal ?? undefined }),
+                signal: createAbortSignal({ timeoutMs, signal: init.signal ?? undefined }),
             });
         } catch (error) {
             const reason = isTimeoutAbort(error)

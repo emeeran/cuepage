@@ -21,7 +21,6 @@ export interface ConfirmationModalOptions {
 export class ConfirmationModal extends BaseModal {
     private confirmButton?: HTMLButtonElement;
     private cancelButton?: HTMLButtonElement;
-    private result: boolean = false;
     private resolver?: (value: boolean) => void;
 
     constructor(
@@ -110,7 +109,6 @@ export class ConfirmationModal extends BaseModal {
      * Handle confirmation (Confirm button or Enter key)
      */
     private handleConfirm(): void {
-        this.result = true;
         if (this.resolver) {
             this.resolver(true);
         }
@@ -121,7 +119,6 @@ export class ConfirmationModal extends BaseModal {
      * Handle cancellation (Cancel button or Escape key)
      */
     private handleCancel(): void {
-        this.result = false;
         if (this.resolver) {
             this.resolver(false);
         }
@@ -137,12 +134,5 @@ export class ConfirmationModal extends BaseModal {
             this.resolver = resolve;
             this.open();
         });
-    }
-
-    /**
-     * Get the result (synchronous if already closed)
-     */
-    public getResult(): boolean {
-        return this.result;
     }
 }

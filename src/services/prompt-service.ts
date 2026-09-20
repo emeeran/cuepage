@@ -1,4 +1,4 @@
-import { PromptService, VideoData, OutputFormat, PerformanceMode, TranscriptSegment } from '../types';
+import { VideoData, OutputFormat, PerformanceMode, TranscriptSegment } from '../types';
 import { ValidationUtils } from '../validation';
 import { FORMAT_TEMPLATES, FORMAT_META } from '../templates/format-templates';
 import { FORMAT_CONFIG, FormatConfig } from '../templates/format-config';
@@ -250,7 +250,7 @@ interface FullPromptContext {
  * - Pre-compiled regex patterns for performance
  * - Readonly template constants for better optimization
  */
-export class AIPromptService implements PromptService {
+export class AIPromptService {
     /**
      * The "No timestamps." clause baked into every format template's
      * [CONSTRAINTS] line. Removed whenever timestamp links are enabled, since

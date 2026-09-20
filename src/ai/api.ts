@@ -121,42 +121,16 @@ export const PROVIDER_MODEL_OPTIONS: Record<string, ProviderModelEntry[]> = {
         { name: 'deepseek-r1:14b' },
         { name: 'deepseek-r1-distill-llama-70b' },
 
-        // Llama 3.2 — Latest Meta
+        // Llama 3.2 / 3.1 — Latest Meta
         { name: 'llama3.2' },
-        { name: 'llama3.2:3b' },
         { name: 'llama3.2-vision' },
         { name: 'llama3.2-vision:90b' },
-        { name: 'llama3.2-vision:11b' },
-
-        // Llama 3.1
         { name: 'llama3.1:70b' },
         { name: 'llama3.1:8b' },
-
-        // Qwen 2.5
-        { name: 'qwen2.5:72b' },
-        { name: 'qwen2.5:32b' },
-        { name: 'qwen2.5:14b' },
-        { name: 'qwen2.5-coder:32b' },
-        { name: 'qwen2-vl' },
-
-        // Gemma
-        { name: 'gemma2:27b' },
-        { name: 'gemma2:9b' },
 
         // Multimodal Vision
         { name: 'llava-llama3' },
         { name: 'minicpm-v:2.6' },
-        { name: 'moondream' },
-
-        // Code
-        { name: 'codellama:34b' },
-        { name: 'starcoder2:15b' },
-
-        // Misc
-        { name: 'mistral:7b' },
-        { name: 'mixtral:8x7b' },
-        { name: 'phi3:14b' },
-        { name: 'command-r' },
     ],
 
     'Ollama Cloud': [
@@ -173,15 +147,10 @@ export const PROVIDER_MODEL_OPTIONS: Record<string, ProviderModelEntry[]> = {
         // Qwen 3 — Cloud optimized
         { name: 'qwen3-coder:480b-cloud' },
         { name: 'qwen3:32b' },
-        { name: 'qwen3:14b' },
 
         // Llama 3.2
         { name: 'llama3.2-vision:90b' },
         { name: 'llama3.2' },
-
-        // Mixtral
-        { name: 'mixtral:8x22b' },
-        { name: 'mixtral:8x7b' },
     ],
 
     'Hugging Face': [
@@ -249,8 +218,6 @@ export const PROVIDER_MODEL_OPTIONS: Record<string, ProviderModelEntry[]> = {
 
 export const TIMEOUTS = {
     FILE_CREATION_WAIT: 300,
-    MODAL_DELAY: 100,
-    FALLBACK_MODAL_CHECK: 500,
     FOCUS_DELAY: 150,
     REPAINT_DELAY: 50,
 } as const;

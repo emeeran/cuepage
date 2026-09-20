@@ -1,5 +1,4 @@
 import {
-    CacheService,
     TranscriptFailureReason,
     TranscriptOutcome,
     TranscriptResult,
@@ -18,6 +17,7 @@ import {
     selectCaptionTrack,
 } from './youtube-page';
 import { TranscriptDiskCache } from './transcript-cache';
+import { MemoryCacheService } from './cache/memory-cache';
 import type { YtDlpTranscriptService } from './ytdlp-transcript';
 
 /**
@@ -169,7 +169,7 @@ export class YouTubeTranscriptService {
     private readonly transcriptTTL = 1000 * 60 * 60 * 24 * 7; // 7 days
 
     constructor(
-        private cache?: CacheService,
+        private cache?: MemoryCacheService,
         private options?: TranscriptServiceOptions,
     ) {}
 

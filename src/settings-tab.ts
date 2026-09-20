@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS } from './constants/defaults';
 import { API_KEY_FIELDS, MAX_CUSTOM_PROMPT_LENGTH, ValidationUtils } from './validation';
 import { OutputFormat, YouTubePluginSettings } from './types';
 import { App, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
-import { ErrorHandler } from './services/error-handler';
+import { handleError } from './services/error-handler';
 import { FORMAT_META } from './templates/format-templates';
 import { FORMAT_ORDER } from './components/features/youtube/youtube-modal-utils';
 
@@ -506,7 +506,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
             this.display();
             this.showToast(`${FORMAT_META[format]?.label ?? format} template reset`, 'info');
         } catch (error) {
-            ErrorHandler.handle(error as Error, `Prompt template reset: ${format}`);
+            handleError(error as Error, `Prompt template reset: ${format}`);
         }
     }
 
@@ -690,10 +690,10 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         if (this.isApiKeyField(key) && typeof value === 'string') {
             if (value) {
                 try {
-                    const obfuscated = this.secureConfig.setApiKey(key as import('./secure-config').ApiKeyName, value);
-                    (this.settings as unknown as Record<string, unknown>)[key] = obfuscated;
+                    const trimmed = this.secureConfig.setApiKey(key as import('./secure-config').ApiKeyName, value);
+                    (this.settings as unknown as Record<string, unknown>)[key] = trimmed;
                 } catch (error) {
-                    ErrorHandler.handle(error as Error, `API Key: ${key}`, true);
+                    handleError(error as Error, `API Key: ${key}`);
                     return;
                 }
             } else {
@@ -730,7 +730,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         try {
             await this.validateAndSaveSettings();
         } catch (error) {
-            ErrorHandler.handle(error as Error, context);
+            handleError(error as Error, context);
         }
     }
 
@@ -903,7 +903,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
             } catch (error) {
                 // The in-memory reset already happened; surface the write failure
                 // instead of letting the rejection vanish.
-                ErrorHandler.handle(error as Error, 'Reset settings');
+                handleError(error as Error, 'Reset settings');
             }
             this.display();
             this.showToast('Reset', 'info');

@@ -8,21 +8,24 @@
  * line instead of trusting spy call counts or ordering.
  */
 
-import { describe, it, expect, jest, afterEach } from '@jest/globals';
-import { Logger, LogLevel } from '../../../src/services/logger';
+import { describe, it, expect, jest, afterEach, beforeEach } from '@jest/globals';
+import { logger, LogLevel, setLogLevel } from '../../../src/services/logger';
 
 function formattedLines(spy: jest.Spied<typeof console.log>): string[] {
     return spy.mock.calls.map(call => String(call[0]));
 }
 
 describe('Logger payload serialization', () => {
+    beforeEach(() => {
+        setLogLevel(LogLevel.DEBUG);
+    });
+
     afterEach(() => {
         jest.restoreAllMocks();
+        setLogLevel(LogLevel.INFO);
     });
 
     it('does not throw when log data is circular', () => {
-        const logger = Logger.getInstance();
-        logger.updateConfig({ level: LogLevel.DEBUG });
         const file: Record<string, unknown> = { name: 'clip.md' };
         const parent: Record<string, unknown> = { name: 'folder', children: [file] };
         file['parent'] = parent;
@@ -31,8 +34,6 @@ describe('Logger payload serialization', () => {
     });
 
     it('emits a placeholder instead of the unserializable payload', () => {
-        const logger = Logger.getInstance();
-        logger.updateConfig({ level: LogLevel.DEBUG, enableTimestamps: false });
         const data: Record<string, unknown> = {};
         data['self'] = data;
 
@@ -45,8 +46,6 @@ describe('Logger payload serialization', () => {
     });
 
     it('still serializes plain payloads normally', () => {
-        const logger = Logger.getInstance();
-        logger.updateConfig({ level: LogLevel.DEBUG, enableTimestamps: false });
         const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
 
         logger.info('plain-probe line', 'Ctx', { filePath: 'a.md' });
@@ -55,5 +54,14 @@ describe('Logger payload serialization', () => {
         expect(own).toBeDefined();
         expect(own).toContain('"filePath":"a.md"');
         expect(own).not.toContain('<unserializable log data>');
+    });
+
+    it('drops DEBUG lines at the default INFO level', () => {
+        setLogLevel(LogLevel.INFO);
+        const logSpy = jest.spyOn(console, 'debug').mockImplementation(() => undefined);
+
+        logger.debug('level-gated line');
+
+        expect(formattedLines(logSpy as never)).toHaveLength(0);
     });
 });

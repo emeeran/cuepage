@@ -54,9 +54,7 @@ export class ValidationUtils {
         /(?:https?:\/\/)?(?:www\.|m\.)?youtube\.com\/live\/([a-zA-Z0-9_-]{11})(?:[?#].*)?$/,
     ];
 
-    // Memoized regex for video ID validation (hot path optimization)
     private static readonly VIDEO_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
-    private static readonly URL_CACHE = new Map<string, string | null>();
 
     /**
      * Clean and normalize YouTube URL
@@ -98,51 +96,21 @@ export class ValidationUtils {
     }
 
     /**
-     * Extract YouTube video ID from URL (memoized for performance)
-     * Enhanced extraction with better error handling
+     * Extract YouTube video ID from a URL in any accepted shape.
      */
-    // eslint-disable-next-line complexity
     static extractVideoId(url: string): string | null {
         if (!url || typeof url !== 'string') {
             return null;
         }
 
-        // Check cache first (O(1) for repeated URLs)
-        if (this.URL_CACHE.has(url)) {
-            const cached = this.URL_CACHE.get(url);
-            return cached ?? null;
-        }
-
         const cleanUrl = this.cleanYouTubeUrl(url);
-        let result: string | null = null;
-
-        // Direct index access for most common pattern first (micro-optimization)
-        const firstPattern = this.URL_PATTERNS[0];
-        let match = firstPattern ? cleanUrl.match(firstPattern) : null;
-        if (match?.[1] && this.VIDEO_ID_REGEX.test(match[1])) {
-            result = match[1];
-        } else {
-            // Fallback to remaining patterns
-            for (let i = 1; i < this.URL_PATTERNS.length && !result; i++) {
-                const pattern = this.URL_PATTERNS[i];
-                match = pattern ? cleanUrl.match(pattern) : null;
-                if (match?.[1] && this.VIDEO_ID_REGEX.test(match[1])) {
-                    result = match[1];
-                }
+        for (const pattern of this.URL_PATTERNS) {
+            const match = cleanUrl.match(pattern);
+            if (match?.[1] && this.VIDEO_ID_REGEX.test(match[1])) {
+                return match[1];
             }
         }
-
-        // Evict the oldest entry (FIFO via Map insertion order) instead of
-        // wiping the whole cache when it fills — preserves hot entries.
-        if (this.URL_CACHE.size > 100) {
-            const oldest = this.URL_CACHE.keys().next().value;
-            if (oldest !== undefined) {
-                this.URL_CACHE.delete(oldest);
-            }
-        }
-        this.URL_CACHE.set(url, result);
-
-        return result;
+        return null;
     }
 
     /**
@@ -161,21 +129,6 @@ export class ValidationUtils {
             .replace(/\s+/g, ' ')
             .trim()
             .substring(0, maxLength);
-    }
-
-    /**
-     * Validate API key format for the two providers with well-known prefixes.
-     * The prefix table it reads is the same one the settings-level format check
-     * ({@link keyFormatWarning}) uses, so the two cannot drift apart.
-     */
-    static isValidAPIKey(key: string, provider: 'gemini' | 'groq'): boolean {
-        if (!key || typeof key !== 'string') {
-            return false;
-        }
-
-        const field: ApiKeyField = provider === 'gemini' ? 'geminiApiKey' : 'groqApiKey';
-        const prefixes = this.KEY_FORMATS[field].prefixes ?? [];
-        return prefixes.some(prefix => key.startsWith(prefix)) && key.length > 10;
     }
 
     /**
@@ -293,26 +246,5 @@ export class ValidationUtils {
      */
     static isNonEmptyString(value: unknown): value is string {
         return typeof value === 'string' && value.trim().length > 0;
-    }
-
-    /**
-     * Truncate text to specified length with ellipsis
-     */
-    static truncateText(text: string, maxLength: number): string {
-        if (text.length <= maxLength) {
-            return text;
-        }
-        return `${text.substring(0, maxLength - 3)}...`;
-    }
-
-    /**
-     * Clean HTML entities and escape sequences from text
-     */
-    static cleanText(text: string): string {
-        return text
-            .replace(/\\n/g, '\n')
-            .replace(/\\"/g, '"')
-            .replace(/\\'/g, "'")
-            .replace(/\\u([0-9a-fA-F]{4})/g, (_match, code) => String.fromCharCode(parseInt(code, 16)));
     }
 }

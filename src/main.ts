@@ -1,27 +1,25 @@
 /* eslint-disable max-lines */
-import { ErrorHandler } from './services/error-handler';
-import { logger, LogLevel } from './services/logger';
+import { handleError } from './services/error-handler';
+import { logger, LogLevel, setLogLevel } from './services/logger';
 import { MESSAGES } from './constants/index';
-import { ModalManager } from './services/modal-manager';
 import {
     AIResponse,
-    AIService,
     PerformanceMode,
     ProcessStage,
     ProcessingOptions,
     ProcessingResult,
     TranscriptFailureReason,
     TranscriptSegment,
-    VideoDataService,
     YouTubePluginSettings,
 } from './types';
+import { AIService } from './services/ai-service';
+import { YouTubeVideoService } from './video-data';
 import { ServiceContainer } from './services/service-container';
 import { UrlHandler, UrlDetectionResult } from './services/url-handler';
 import { ValidationUtils } from './validation';
 import { YouTubeSettingsTab } from './settings-tab';
 import { YouTubeUrlModal } from './components/features/youtube';
 import { ProcessingHistoryService, PROCESSING_HISTORY_KEY, withPluginDataLock } from './services/processing-history';
-import { SecureConfigService } from './secure-config';
 import { MAX_TRANSCRIPT_CHARS } from './services/transcript-service';
 import { Notice, Plugin, TFile } from 'obsidian';
 import { DEFAULT_SETTINGS } from './constants/defaults';
@@ -137,7 +135,7 @@ export default class YoutubeClipperPlugin extends Plugin {
     private isUnloading = false;
     private operationCount = 0;
     private urlHandler?: UrlHandler;
-    private modalManager?: ModalManager;
+    private modalOpen = false;
     private historyService?: ProcessingHistoryService;
     /** Controllers of runs that had no signal of their own, aborted on unload. */
     private readonly activeRunControllers = new Set<AbortController>();
@@ -154,19 +152,19 @@ export default class YoutubeClipperPlugin extends Plugin {
             this.setupUrlHandling();
             this.setupProtocolHandler();
 
-            logger.plugin('Plugin loaded successfully');
+            logger.info('Plugin loaded successfully', 'Plugin');
         } catch (error) {
             logger.error('Failed to load plugin', 'Plugin', {
                 error: error instanceof Error ? error.message : String(error),
             });
-            ErrorHandler.handle(error as Error, 'Plugin initialization');
+            handleError(error as Error, 'Plugin initialization');
             this.cleanupUIElements();
             new Notice('Failed to load YoutubeClipper Plugin. Check console for details.');
         }
     }
 
     onunload(): void {
-        logger.plugin('Unloading YoutubeClipper Plugin...');
+        logger.info('Unloading YoutubeClipper Plugin...', 'Plugin');
         this.isUnloading = true;
 
         try {
@@ -177,11 +175,10 @@ export default class YoutubeClipperPlugin extends Plugin {
             this.activeRunControllers.clear();
             YouTubeUrlModal.closeActiveInstance();
             this.urlHandler?.clear();
-            this.modalManager?.clear();
             this.serviceContainer?.clearServices();
             this.cleanupUIElements();
 
-            logger.plugin('Plugin unloaded successfully');
+            logger.info('Plugin unloaded successfully', 'Plugin');
         } catch (error) {
             logger.error('Error during plugin unload', 'Plugin', {
                 error: error instanceof Error ? error.message : String(error),
@@ -192,13 +189,12 @@ export default class YoutubeClipperPlugin extends Plugin {
     private setupLogger(): void {
         // Dev builds get debug-level logging; production keeps the INFO default.
         const isDev = process.env.NODE_ENV === 'development';
-        logger.updateConfig({ level: isDev ? LogLevel.DEBUG : LogLevel.INFO });
+        setLogLevel(isDev ? LogLevel.DEBUG : LogLevel.INFO);
     }
 
     private async initializeServices(): Promise<void> {
         // `manifest.dir` scopes the opt-in on-disk transcript cache to this plugin.
         this.serviceContainer = new ServiceContainer(this._settings, this.app, this.manifest.dir);
-        this.modalManager = new ModalManager();
         this.urlHandler = new UrlHandler(this.app, this._settings, this.handleUrlDetection.bind(this));
         this.historyService = new ProcessingHistoryService(this);
         await this.historyService.loadAsync();
@@ -248,7 +244,7 @@ export default class YoutubeClipperPlugin extends Plugin {
             void this.safeShowUrlModal();
         });
 
-        logger.plugin('Ribbon icon set successfully');
+        logger.info('Ribbon icon set successfully', 'Plugin');
 
         this.addCommand({
             id: `${PLUGIN_PREFIX}-process-youtube-video`,
@@ -283,7 +279,7 @@ export default class YoutubeClipperPlugin extends Plugin {
                 }
                 await this.serviceContainer.clearTranscriptCache();
                 new Notice('🧹 Transcript cache cleared.');
-                logger.plugin('Transcript cache cleared via command');
+                logger.info('Transcript cache cleared via command', 'Plugin');
             },
         });
     }
@@ -315,19 +311,17 @@ export default class YoutubeClipperPlugin extends Plugin {
             new Notice('No YouTube URL in clipboard — paste one into the modal.');
             void this.safeShowUrlModal();
         } catch (error) {
-            ErrorHandler.handle(error as Error, 'Open URL from clipboard');
+            handleError(error as Error, 'Open URL from clipboard');
         }
     }
 
     private async safeShowUrlModal(initialUrl?: string): Promise<void> {
         logger.debug('[YT-CLIPPER] safeShowUrlModal called', 'Plugin', {
             initialUrl,
-            hasModalManager: !!this.modalManager,
             hasServiceContainer: !!this.serviceContainer,
-            modalState: this.modalManager?.getState?.(),
         });
 
-        if (!this.modalManager || !this.serviceContainer) {
+        if (!this.serviceContainer) {
             logger.error('[YT-CLIPPER] Cannot show modal - missing services', 'Plugin');
             return;
         }
@@ -410,16 +404,19 @@ export default class YoutubeClipperPlugin extends Plugin {
                     }
                 },
                 enableAutoFallback: this._settings.enableAutoFallback ?? true,
-                onModalClosed: () => this.modalManager?.notifyClosed(),
+                onModalClosed: () => {
+                    this.modalOpen = false;
+                },
             });
 
-            if (!this.modalManager?.beginOpen()) {
+            if (this.modalOpen) {
                 new Notice('📝 YouTube to Note is already open — finish or close that one first.');
                 return;
             }
+            this.modalOpen = true;
             modal.open();
         } catch (error) {
-            ErrorHandler.handle(error as Error, 'Opening YouTube URL modal');
+            handleError(error as Error, 'Opening YouTube URL modal');
         }
     }
 
@@ -570,7 +567,7 @@ export default class YoutubeClipperPlugin extends Plugin {
             const effectiveMaxTokens = maxTokens ?? this._settings.defaultMaxTokens;
             const effectiveTemperature = temperature ?? this._settings.defaultTemperature;
 
-            logger.aiService('Processing video', {
+            logger.info('Processing video', 'AIService', {
                 videoId,
                 format,
                 provider: providerName ?? 'Auto',
@@ -655,11 +652,11 @@ export default class YoutubeClipperPlugin extends Plugin {
                 // The aggregate already carries per-provider attribution — never run it
                 // through quota classification, which substring-matches the joined
                 // reasons and replaces the real causes with one provider's notice.
-                ErrorHandler.handle(enriched, 'AI Processing');
+                handleError(enriched, 'AI Processing');
                 throw enriched;
             }
 
-            logger.aiService('AI Response received', {
+            logger.info('AI Response received', 'AIService', {
                 provider: aiResponse.provider,
                 model: aiResponse.model,
                 contentLength: aiResponse.content?.length ?? 0,
@@ -731,7 +728,7 @@ export default class YoutubeClipperPlugin extends Plugin {
      */
     // eslint-disable-next-line max-lines-per-function, complexity
     private async fetchTranscript(
-        videoService: VideoDataService,
+        videoService: YouTubeVideoService,
         videoId: string,
         signal?: AbortSignal,
     ): Promise<
@@ -845,7 +842,7 @@ export default class YoutubeClipperPlugin extends Plugin {
 
             await this.openFileInNewTab(file);
         } catch (error) {
-            ErrorHandler.handle(error as Error, 'Opening file by path');
+            handleError(error as Error, 'Opening file by path');
             throw error;
         }
     }
@@ -862,7 +859,7 @@ export default class YoutubeClipperPlugin extends Plugin {
                 await currentLeaf.openFile(file);
                 new Notice(`📂 Opened: ${file.name}`);
             } catch (fallbackError) {
-                ErrorHandler.handle(fallbackError as Error, 'Opening file in current tab');
+                handleError(fallbackError as Error, 'Opening file in current tab');
                 new Notice(`Note saved as "${file.name}" but could not auto-open. Please open manually.`);
             }
         }
@@ -875,7 +872,7 @@ export default class YoutubeClipperPlugin extends Plugin {
             await this.serviceContainer?.updateSettings(this._settings);
             this.urlHandler?.updateSettings(this._settings);
         } catch (error) {
-            ErrorHandler.handle(error as Error, 'Settings update');
+            handleError(error as Error, 'Settings update');
             throw error;
         }
     }
@@ -886,18 +883,6 @@ export default class YoutubeClipperPlugin extends Plugin {
         // redacted summary, never the object itself.
         logger.debug('[YT-CLIPPER] Settings loaded from data.json:', 'Plugin', redactPluginData(loadedData));
         this._settings = Object.assign({}, DEFAULT_SETTINGS, loadedData);
-
-        // Migrate any legacy obfuscated API keys to plaintext (one-time, idempotent).
-        try {
-            if (SecureConfigService.migrateApiKeys(this._settings)) {
-                logger.info('Migrated legacy obfuscated API keys to plaintext', 'Plugin');
-                await this.saveSettings();
-            }
-        } catch (error) {
-            logger.warn('API key migration skipped', 'Plugin', {
-                error: error instanceof Error ? error.message : String(error),
-            });
-        }
 
         logger.debug('[YT-CLIPPER] Settings after merge:', 'Plugin', redactPluginData(this._settings));
     }
@@ -934,7 +919,7 @@ export default class YoutubeClipperPlugin extends Plugin {
             logger.error(`Failed operation ${opId}: ${operationName}`, 'Plugin', {
                 error: error instanceof Error ? error.message : String(error),
             });
-            ErrorHandler.handle(error as Error, operationName);
+            handleError(error as Error, operationName);
             return null;
         }
     }
@@ -946,10 +931,6 @@ export default class YoutubeClipperPlugin extends Plugin {
     // Expose services for testing and external access
     getUrlHandler(): UrlHandler | undefined {
         return this.urlHandler;
-    }
-
-    getModalManager(): ModalManager | undefined {
-        return this.modalManager;
     }
 
     // Public method to get current settings
