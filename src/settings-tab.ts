@@ -564,6 +564,27 @@ export class YouTubeSettingsTab extends PluginSettingTab {
             );
 
         new Setting(content)
+            .setName('yt-dlp cookies browser')
+            .setDesc(
+                'Reuse your browser\'s YouTube cookies for yt-dlp (must be logged in there). Avoids "429 Too Many Requests" throttling. Blank = off.',
+            )
+            .addDropdown(dropdown =>
+                dropdown
+                    .addOption('', 'Off')
+                    .addOption('chrome', 'Chrome')
+                    .addOption('chromium', 'Chromium')
+                    .addOption('firefox', 'Firefox')
+                    .addOption('edge', 'Edge')
+                    .addOption('brave', 'Brave')
+                    .addOption('vivaldi', 'Vivaldi')
+                    .addOption('safari', 'Safari')
+                    .setValue(this.settings.ytDlpCookiesFromBrowser ?? '')
+                    .onChange(async value => {
+                        await this.updateSetting('ytDlpCookiesFromBrowser', value);
+                    }),
+            );
+
+        new Setting(content)
             .setName('Transcript language')
             .setDesc('Preferred caption language code (e.g. en, es, fr). Blank = auto.')
             .addText(text =>

@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS: YouTubePluginSettings = {
     enableAutoFallback: true,
     enableYtDlpFallback: false,
     ytDlpPath: 'yt-dlp',
+    ytDlpCookiesFromBrowser: '',
     transcriptLanguage: '',
     includeTimestamps: true,
     warnOnDuplicates: true,

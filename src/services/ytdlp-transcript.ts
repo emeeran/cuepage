@@ -30,6 +30,7 @@ const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 export interface YtDlpSettings {
     enableYtDlpFallback: boolean;
     ytDlpPath: string;
+    ytDlpCookiesFromBrowser?: string;
 }
 
 /** A youtube timedtext `json3` document (yt-dlp's cheapest machine-readable format). */
@@ -87,11 +88,21 @@ export class YtDlpTranscriptService {
             '-o',
             `${prefix}.%(ext)s`,
         ];
-        // Attempt 1: the preferred language (+ its translations). Attempt 2:
-        // ALL original-language tracks — YouTube 429-blocks *translated*
-        // timedtext downloads outright, and the original language is just as
-        // useful since the AI writes the note in the user's language anyway.
-        const attempts = [[...baseArgs, '--sub-langs', `${lang}.*,${lang}`], baseArgs];
+        // Browser cookies make requests authenticated: per-account throttling
+        // is far more generous than per-IP, and it clears YouTube's anonymous
+        // caption (proof-of-origin) wall — the same wall that killed the
+        // native path before this fallback was reached. Off by default; the
+        // value is a browser name yt-dlp understands (chrome, firefox, …).
+        const cookiesBrowser = settings.ytDlpCookiesFromBrowser?.trim();
+        if (cookiesBrowser) baseArgs.push('--cookies-from-browser', cookiesBrowser);
+        // Attempt 1: the preferred language and its `-orig` original (two
+        // timedtext requests). Requesting the `lang.*` translation fan instead
+        // makes yt-dlp download every `lang-XX` variant in one run — YouTube's
+        // per-IP throttle trips mid-fan, 429s the rest, and yt-dlp exits
+        // non-zero before the wanted file lands. The original language is just
+        // as useful anyway: the AI writes the note in the user's language.
+        // Attempt 2: ALL tracks, for when the preferred language doesn't exist.
+        const attempts = [[...baseArgs, '--sub-langs', `${lang},${lang}-orig`], baseArgs];
 
         let available = false;
         try {
@@ -148,6 +159,14 @@ export class YtDlpTranscriptService {
             lastError = runFailed
                 ? `yt-dlp could not download subtitles for this video${stderrTail ? ` — ${stderrTail}` : ''}`
                 : 'yt-dlp produced no subtitle file for this video';
+            // 429 is a transient per-IP throttle — the raw code reads like a
+            // permanent wall, so tell the user the remedy: wait, or go
+            // authenticated via the cookies setting, which sidesteps it.
+            if (lastError.includes('429')) {
+                lastError += cookiesBrowser
+                    ? ' — YouTube is rate-limiting this network; wait a minute, then hit Retry.'
+                    : ' — YouTube is rate-limiting this network. Wait a minute and retry, or set "yt-dlp cookies browser" in settings to your browser for a lasting fix.';
+            }
             if (signal?.aborted) throw new RequestAbortedError();
         }
         return disabledOutcome(lastError ?? 'yt-dlp produced no subtitle file for this video');

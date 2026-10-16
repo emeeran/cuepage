@@ -10,7 +10,7 @@
   "useEnvironmentVariables": false,
   "environmentPrefix": "YTC",
   "performanceMode": "balanced",
-    "enableAutoFallback": true,
+  "enableAutoFallback": true,
   "enableYtDlpFallback": false,
   "ytDlpPath": "yt-dlp",
   "transcriptLanguage": "",
@@ -19,5 +19,6 @@
   "persistTranscriptCache": false,
   "customPrompts": {},
   "defaultMaxTokens": 4096,
-  "defaultTemperature": 0.5
+  "defaultTemperature": 0.5,
+  "ytDlpCookiesFromBrowser": ""
 }

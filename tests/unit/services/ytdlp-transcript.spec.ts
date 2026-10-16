@@ -179,6 +179,42 @@ describe('YtDlpTranscriptService', () => {
         expect(secondCall).not.toContain('--sub-langs');
     });
 
+    it('requests only the preferred language and its original, not the translation fan', async () => {
+        // Regression: `lang.*` made yt-dlp download every `lang-XX` translation
+        // in one run; YouTube's per-IP throttle 429s mid-fan and yt-dlp exits
+        // non-zero before the wanted file lands.
+        queueSpawn('close0', 'close0');
+        readdirMock.mockResolvedValue([] as never);
+
+        await makeService().fetchTranscriptOutcome('dQw4w9WgXcQ', 'en');
+
+        const firstCall = String(spawnMock.mock.calls[1]?.[1]);
+        expect(firstCall).toContain('en,en-orig');
+        expect(firstCall).not.toContain('en.*');
+    });
+
+    it('passes --cookies-from-browser when the cookies setting names a browser', async () => {
+        queueSpawn('close0', 'close0');
+        readdirMock.mockResolvedValue([] as never);
+
+        await makeService({ ...enabledSettings, ytDlpCookiesFromBrowser: 'chrome' }).fetchTranscriptOutcome(
+            'dQw4w9WgXcQ',
+        );
+
+        const downloadArgs = String(spawnMock.mock.calls[1]?.[1]);
+        expect(downloadArgs).toContain('--cookies-from-browser');
+        expect(downloadArgs).toContain('chrome');
+    });
+
+    it('omits --cookies-from-browser when the cookies setting is blank', async () => {
+        queueSpawn('close0', 'close0');
+        readdirMock.mockResolvedValue([] as never);
+
+        await makeService().fetchTranscriptOutcome('dQw4w9WgXcQ');
+
+        expect(String(spawnMock.mock.calls[1]?.[1])).not.toContain('--cookies-from-browser');
+    });
+
     it('reports when yt-dlp produced no subtitle file', async () => {
         queueSpawn('close0');
         readdirMock.mockResolvedValue([] as never);

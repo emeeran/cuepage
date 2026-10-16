@@ -20,6 +20,8 @@ export interface YouTubePluginSettings {
     enableYtDlpFallback: boolean;
     /** Binary name or absolute path for the yt-dlp fallback. */
     ytDlpPath: string;
+    /** Browser whose cookies yt-dlp reuses (`--cookies-from-browser`). Blank = off. Dodges per-IP 429 throttling. */
+    ytDlpCookiesFromBrowser?: string;
     /** Preferred transcript language code (e.g. "en", "es"). Blank = auto (English fallback). */
     transcriptLanguage?: string;
     /** Per-format user prompt overrides. Key = OutputFormat. Empty/absent = built-in template. */
