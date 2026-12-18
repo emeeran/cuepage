@@ -16,6 +16,7 @@ yarn-debug.log*
 yarn-error.log*
 
 # Build outputs
+eval-output/
 main.js
 dist/
 build/

@@ -15,20 +15,21 @@ Point a test vault at the repo (or symlink the folder into
 
 ## Commands
 
-| Command                     | What it does                                             |
-| --------------------------- | -------------------------------------------------------- |
-| `npm run dev`               | esbuild watch, development build to `main.js`.           |
-| `npm run build`             | Production bundle: minified, `main.js` in the repo root. |
-| `npm run type-check`        | `tsc --noEmit`.                                          |
-| `npm run lint`              | ESLint over `src/` only — 0 errors expected.             |
-| `npm run lint:fix`          | ESLint with `--fix`.                                     |
-| `npm run format`            | Prettier over `src/**/*.ts`.                             |
-| `npm run format:check`      | Prettier check (no writes).                              |
-| `npm run test`              | Jest.                                                    |
-| `npm run test:watch`        | Jest in watch mode.                                      |
-| `npm run test:coverage`     | Jest with coverage (writes `coverage/`).                 |
-| `npm run package:extension` | ZIP the Chrome extension into `dist/` for the Web Store. |
-| `npm version <x.y.z>`       | Bump the plugin version (see [Releasing](#releasing)).   |
+| Command                     | What it does                                                       |
+| --------------------------- | ------------------------------------------------------------------ |
+| `npm run dev`               | esbuild watch, development build to `main.js`.                     |
+| `npm run build`             | Production bundle: minified, `main.js` in the repo root.           |
+| `npm run type-check`        | `tsc --noEmit`.                                                    |
+| `npm run lint`              | ESLint over `src/` only — 0 errors expected.                       |
+| `npm run lint:fix`          | ESLint with `--fix`.                                               |
+| `npm run format`            | Prettier over `src/**/*.ts`.                                       |
+| `npm run format:check`      | Prettier check (no writes).                                        |
+| `npm run test`              | Jest.                                                              |
+| `npm run test:watch`        | Jest in watch mode.                                                |
+| `npm run test:coverage`     | Jest with coverage (writes `coverage/`).                           |
+| `npm run eval:prompts`      | Run the prompt eval against a real provider (see [Tests](#tests)). |
+| `npm run package:extension` | ZIP the Chrome extension into `dist/` for the Web Store.           |
+| `npm version <x.y.z>`       | Bump the plugin version (see [Releasing](#releasing)).             |
 
 Notes:
 
@@ -45,6 +46,33 @@ Jest + ts-jest + jsdom. `obsidian` is mocked in `tests/__mocks__/obsidian.ts`. T
 `tests/unit/`. If you touch `src/services/`, `src/ai/`, or the pipeline in `src/main.ts`, add
 or extend a spec in the same change — the pipeline, the providers and the settings tab are the
 thinnest-covered areas.
+
+### Changing a prompt
+
+The fully assembled prompt for every format is snapshotted in
+`tests/unit/services/prompt-snapshots.spec.ts`. Each format has one full snapshot, and each
+setting (timestamp links, a text-only provider, modes, user instructions) is stored as a line
+diff against it. Any edit to a template, the shared rules or the assembly fails that suite
+until you update it with `npx jest prompt-snapshots -u`. Read the snapshot diff before you
+commit: it is the exact change the model will see.
+
+Snapshots show what the prompt says, not whether models follow it. For that, run the eval:
+
+```bash
+GROQ_API_KEY=… npm run eval:prompts -- --provider groq
+npm run eval:prompts -- --provider gemini --format quick-notes,article --timestamps
+npm run eval:prompts -- --dry-run   # build the prompts only
+```
+
+It sends one fixed, synthetic video (`tests/fixtures/eval-talk.ts`) through each format and
+checks each reply with `checkNoteStructure` (`src/templates/format-check.ts`). The checks are:
+expected sections present (a missing tail is reported as a likely output-token cut-off), the
+word limit, unfilled `[placeholders]`, example diagram nodes, preambles and code-fenced
+replies. "Not covered in the video." is counted as a warning. Keys are read from the
+environment only (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`,
+`HUGGINGFACE_API_KEY`, `OLLAMA_API_KEY`), never from `data.json`. Prompts, raw replies,
+assembled notes and `report.md` are written to `eval-output/` (gitignored). The script exits 1
+when any note fails, so you can compare a prompt change before and after on the same provider.
 
 ## Branches and commits
 

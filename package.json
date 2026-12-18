@@ -16,6 +16,7 @@
         "format": "prettier --write src/**/*.ts",
         "format:check": "prettier --check src/**/*.ts",
         "type-check": "tsc --noEmit",
+        "eval:prompts": "node scripts/eval-prompts.mjs",
         "prepare": "husky"
     },
     "keywords": [

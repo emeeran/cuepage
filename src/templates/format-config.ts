@@ -12,6 +12,8 @@ export interface FormatConfig {
     expectedSections?: string[];
     /** Whether this format already includes a Resources/Citations section in its template */
     hasBuiltInResources?: boolean;
+    /** Word ceiling the template states; checked by `checkNoteStructure` (format-check.ts). */
+    maxWords?: number;
 }
 
 export const FORMAT_CONFIG: Readonly<Record<OutputFormat, FormatConfig>> = {
@@ -73,5 +75,6 @@ export const FORMAT_CONFIG: Readonly<Record<OutputFormat, FormatConfig>> = {
         transcriptBudget: 100_000,
         expectedSections: ['TL;DR', 'Key Points', 'Standout', 'Next Action'],
         hasBuiltInResources: false,
+        maxWords: 300,
     },
 } as const;

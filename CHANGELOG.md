@@ -150,6 +150,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Tests
 
+- **Prompt changes are visible in review.** The fully assembled prompt for every format is
+  snapshotted (`prompt-snapshots.spec.ts`), with timestamp links, text-only providers, modes,
+  user instructions and custom prompts stored as line diffs against each format's base prompt.
+- **A prompt eval** (`npm run eval:prompts`) runs a fixed synthetic video through each format
+  on a real provider and checks every note's structure: missing sections (including replies
+  cut off at the token limit), the Quick Notes word limit, unfilled placeholders, copied
+  example diagrams, preambles. Tests also check that each format's expected sections appear
+  in its own template.
+
 - **The Obsidian mock can now host real UI.** Obsidian's DOM helpers are shimmed onto jsdom
   (`tests/__mocks__/obsidian-dom.ts`), `Modal` gained a `Scope` and prototype
   `onOpen`/`onClose` (the old instance fields silently shadowed every subclass's `onOpen`),
