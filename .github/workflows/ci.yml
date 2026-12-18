@@ -26,12 +26,12 @@ jobs:
 
         steps:
             - name: Checkout code
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup Node.js
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
-                  node-version: '20'
+                  node-version: '22' # ESLint 10 needs Node >= 20.19; Node 20 is end-of-life
                   cache: 'npm'
 
             - name: Install dependencies
@@ -59,7 +59,7 @@ jobs:
                   git diff --exit-code -- manifest.json versions.json
 
             - name: Upload coverage report
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: coverage-report
                   path: coverage/
@@ -67,7 +67,7 @@ jobs:
                   retention-days: 7
 
             - name: Upload coverage to Codecov
-              uses: codecov/codecov-action@v4
+              uses: codecov/codecov-action@v7
               with:
                   files: ./coverage/lcov.info
                   flags: unittests
@@ -84,12 +84,12 @@ jobs:
 
         steps:
             - name: Checkout code
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup Node.js
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
-                  node-version: '20'
+                  node-version: '22' # ESLint 10 needs Node >= 20.19; Node 20 is end-of-life
                   cache: 'npm'
 
             - name: Install dependencies
@@ -99,7 +99,7 @@ jobs:
               run: npm run build
 
             - name: Upload build artifacts
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: plugin-build
                   path: |
@@ -120,12 +120,12 @@ jobs:
 
         steps:
             - name: Checkout code
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup Node.js
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
-                  node-version: '20'
+                  node-version: '22' # ESLint 10 needs Node >= 20.19; Node 20 is end-of-life
                   cache: 'npm'
 
             - name: Install dependencies
@@ -147,7 +147,7 @@ jobs:
               run: npm run build
 
             - name: Publish release assets
-              uses: softprops/action-gh-release@v2
+              uses: softprops/action-gh-release@v3
               with:
                   files: |
                       main.js
@@ -165,12 +165,12 @@ jobs:
 
         steps:
             - name: Checkout code
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup Node.js
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
-                  node-version: '20'
+                  node-version: '22' # ESLint 10 needs Node >= 20.19; Node 20 is end-of-life
                   cache: 'npm'
 
             - name: Install dependencies
@@ -195,7 +195,7 @@ jobs:
                   echo "OK: ${ZIP} ($(du -h "$ZIP" | cut -f1)), manifest.json at zip root."
 
             - name: Upload extension artifact
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: extension-zip
                   path: dist/*.zip
