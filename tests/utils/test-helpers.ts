@@ -27,6 +27,8 @@ const DEFAULT_SETTINGS: YouTubePluginSettings = {
     includeTimestamps: true,
     warnOnDuplicates: true,
     persistTranscriptCache: false,
+    requireTranscript: true,
+    transcribeWithoutCaptions: true,
     customPrompts: {},
     defaultMaxTokens: 4096,
     defaultTemperature: 0.5,

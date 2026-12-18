@@ -10,6 +10,26 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Videos without captions are transcribed from their audio.** When a video has no captions,
+  or YouTube blocks or rate-limits the caption download (the "HTTP 429 Too Many Requests"
+  that also stops yt-dlp), Gemini now transcribes the video verbatim with `[MM:SS]`
+  timestamps, and the note is built from that transcript like any other. Google fetches the
+  video, so your network's YouTube throttling does not apply. Transcriptions are cached like
+  captions, a cut-off transcription is flagged, and the completion screen says the transcript
+  came from the audio. New setting _Transcribe videos without captions_ (on; needs a Gemini key).
+- **Notes record where their transcript came from:** `transcript_source: captions |
+auto-captions | gemini` in the frontmatter.
+
+### Changed
+
+- **No more notes guessed from the title and description.** A video with no usable transcript
+  used to produce a "metadata-only" note, in which the model could only invent what the video
+  said. The run now stops with one message that says why captions were missing, why
+  transcription did not help (no Gemini key, turned off, or its own error), and that no note
+  was written. New setting _Require a transcript_ (on); turn it off for the old behaviour.
+
 ### Fixed
 
 - **Long formats are no longer cut off by the 4,096-token default.** Every format used the

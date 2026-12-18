@@ -6,6 +6,7 @@ import { GroqProvider } from '../ai/groq';
 import { HuggingFaceProvider } from '../ai/huggingface';
 import { MemoryCacheService } from './cache/memory-cache';
 import { TranscriptDiskCache } from './transcript-cache';
+import { VideoTranscriptionService } from './video-transcription';
 import { ObsidianFileService } from '../obsidian-file';
 import { OllamaProvider } from '../ai/ollama';
 import { OllamaCloudProvider } from '../ai/ollama-cloud';
@@ -25,6 +26,7 @@ export class ServiceContainer {
     private _cacheService?: MemoryCacheService;
     private _promptService?: AIPromptService;
     private _transcriptDiskCache?: TranscriptDiskCache;
+    private _transcriptionService?: VideoTranscriptionService;
 
     constructor(
         private settings: YouTubePluginSettings,
@@ -97,6 +99,20 @@ export class ServiceContainer {
     }
 
     /**
+     * Transcribes videos whose captions can't be fetched. Not rebuilt with the
+     * AI service: it looks the transcribing provider up on every call.
+     */
+    get transcriptionService(): VideoTranscriptionService {
+        this._transcriptionService ??= new VideoTranscriptionService({
+            getTranscriber: () => this.aiService.getVideoTranscriber(),
+            cache: this.cacheService,
+            diskCache: this.transcriptDiskCache,
+            persistToDisk: () => this.settings.persistTranscriptCache === true,
+        });
+        return this._transcriptionService;
+    }
+
+    /**
      * Shared on-disk transcript cache. Opt-in: nothing touches the disk unless
      * `settings.persistTranscriptCache` is true when a transcript is fetched.
      */
@@ -158,6 +174,7 @@ export class ServiceContainer {
         this._fileService = undefined;
         this._cacheService = undefined;
         this._promptService = undefined;
+        this._transcriptionService = undefined;
         // The disk cache is intentionally NOT cleared here: it exists to spare
         // YouTube refetches across reloads. Use clearTranscriptCache() instead.
     }

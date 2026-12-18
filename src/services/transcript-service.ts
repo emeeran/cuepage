@@ -136,7 +136,7 @@ function errorMessage(error: unknown): string {
 }
 
 /** A transcript after the character ceiling has been applied. */
-interface CappedTranscript {
+export interface CappedTranscript {
     segments: TranscriptSegment[];
     fullText: string;
     truncated: boolean;
@@ -147,7 +147,7 @@ interface CappedTranscript {
  * cannot balloon memory. This is a source-level ceiling, separate from the
  * prompt-budget trimming PromptService applies downstream.
  */
-function capTranscript(segments: TranscriptSegment[]): CappedTranscript {
+export function capTranscript(segments: TranscriptSegment[]): CappedTranscript {
     const kept: TranscriptSegment[] = [];
     let length = 0;
 

@@ -125,6 +125,8 @@ created — the warning is informational. Turn it off with _Warn about already-p
 | Transcript language                                       | Preferred caption language code (e.g. `en`, `es`, `fr`); blank = auto (English fallback).                                                                                                                                        |
 | Warn about already-processed videos                       | Tell you when a note for this video already exists instead of duplicating silently (default on).                                                                                                                                 |
 | Cache transcripts on disk                                 | Keep fetched transcripts inside the plugin folder so they survive an Obsidian reload (default **off**).                                                                                                                          |
+| Transcribe videos without captions                        | When captions are missing or YouTube blocks them (e.g. HTTP 429), Gemini transcribes the video from its audio. Needs a Gemini key; uses your Gemini quota (default on).                                                          |
+| Require a transcript                                      | Stop instead of writing a note from the title and description when no transcript can be had (default on). Off = the old metadata-only note.                                                                                      |
 | Env Variables                                             | Read keys from environment variables instead of `data.json`.                                                                                                                                                                     |
 | Environment variable prefix                               | The prefix keys are read under (default `YTC`, as in `YTC_GEMINI_API_KEY`). Required when _Env Variables_ is on.                                                                                                                 |
 | Clear Keys                                                | Remove every stored API key from `data.json`.                                                                                                                                                                                    |
@@ -227,11 +229,17 @@ consent prompt — accept it. Then try again.
 
 ## 9. Troubleshooting
 
-- **"No captions available for this video"** — the video has no caption tracks. Unlike the
-  hard failures below, this one does **not** stop the run: you still get a note built from the
-  video's metadata (title, description, channel), plus a warning that it may be thin, because
-  nothing in it is backed by what was actually said. A Gemini multimodal run can still ingest
-  the video itself.
+- **"No captions available for this video"** — the video has no caption tracks. With a Gemini
+  key, the plugin transcribes the video from its audio instead (the stage reads _Gemini is
+  transcribing the audio_, which can take a few minutes), builds the note from that, and says
+  so in a warning; the note's `transcript_source` is `gemini`. Without a Gemini key, or with
+  _Transcribe videos without captions_ off, the run **stops** and no note is written — a note
+  built from only the title and description would be guesswork. Turn off _Require a
+  transcript_ if you want that metadata-only note anyway.
+- **"YouTube blocked anonymous caption downloads" / HTTP 429 Too Many Requests** — YouTube is
+  refusing or rate-limiting caption downloads from your network. Gemini transcription gets
+  around it, because Google fetches the video rather than your IP; the yt-dlp fallback with
+  _yt-dlp cookies browser_ is the other way out.
 - **"Age/region restricted"** — YouTube refused to serve captions. The plugin already retried
   through YouTube's innertube ANDROID client; if that failed too, the video is genuinely
   locked, and the run stops here rather than writing a note that guesses.
@@ -266,8 +274,8 @@ consent prompt — accept it. Then try again.
   per-video summary. Duplicates within the paste are collapsed, the cap is 50 URLs, and a retry
   after a partial failure re-runs only the failures. (The old _Parallel Processing_ switch is
   still reserved — batching is sequential by design so a failure is easy to attribute.)
-- **Why does a note get no timestamp links?** Timestamps come from real caption timings, so a
-  video without captions has none to offer — and the setting has to be on (it is by default).
+- **Why does a note get no timestamp links?** Timestamps come from real caption timings (or the
+  times in a Gemini transcription), and the setting has to be on (it is by default).
 - **Does it work on mobile?** The plugin is built to: no desktop-only flag, no Node-only APIs,
   and transcripts/metadata are fetched with Obsidian's CORS-free `requestUrl`. The optional
   transcript disk cache is desktop-only (it needs a real filesystem).

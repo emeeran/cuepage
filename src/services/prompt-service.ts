@@ -1,4 +1,4 @@
-import { VideoData, OutputFormat, PerformanceMode, TranscriptSegment } from '../types';
+import { VideoData, OutputFormat, PerformanceMode, TranscriptSegment, TranscriptSource } from '../types';
 import { ValidationUtils } from '../validation';
 import { FORMAT_TEMPLATES, FORMAT_META } from '../templates/format-templates';
 import { FORMAT_CONFIG, FormatConfig } from '../templates/format-config';
@@ -565,6 +565,8 @@ export class AIPromptService {
         videoData?: VideoData,
         videoUrl?: string,
         segments?: TranscriptSegment[],
+        /** Recorded as `transcript_source` so a note says what it was built from. */
+        transcriptSource?: TranscriptSource,
     ): string {
         if (!content) return content;
 
@@ -592,6 +594,9 @@ export class AIPromptService {
         // their own frontmatter).
         updatedContent = this.ensureFrontMatterValue(updatedContent, 'ai_provider', providerValue);
         updatedContent = this.ensureFrontMatterValue(updatedContent, 'ai_model', modelValue);
+        if (transcriptSource) {
+            updatedContent = this.ensureFrontMatterValue(updatedContent, 'transcript_source', transcriptSource);
+        }
 
         // Append Resources section ONLY if the format doesn't already have one
         // (either from its template or from the model's own output).

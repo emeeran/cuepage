@@ -86,6 +86,14 @@ export class AIService {
     /**
      * Get available provider names
      */
+    /**
+     * The first configured provider that can transcribe a YouTube video from its
+     * audio (today: Gemini), or undefined when none is configured.
+     */
+    getVideoTranscriber(): AIProvider | undefined {
+        return [...this.providerMap.values()].find(provider => typeof provider.transcribeVideo === 'function');
+    }
+
     getProviderNames(): string[] {
         return Array.from(this.providerMap.keys());
     }

@@ -26,8 +26,12 @@ setting and troubleshooting case.**
   Transcription gets a deterministic timestamped index built the same way.
 - **Typed transcript failures** — "no captions", "private", "age/region restricted",
   "unavailable" and "network error" each get their own explanation instead of a generic
-  failure. Restricted, private and unavailable stop the run; no captions does not (see
-  [Limitations](#limitations)).
+  failure. Restricted, private and unavailable stop the run (see [Limitations](#limitations)).
+- **Notes come from what was said, never from the title** — when a video has no captions, or
+  YouTube blocks or rate-limits the caption download (HTTP 429), Gemini transcribes the video
+  from its audio, with timestamps, and the note is built from that. If no transcript can be had
+  at all, the run stops instead of letting a model guess the video from its title and
+  description. Every note records `transcript_source` (`captions`, `auto-captions` or `gemini`).
 - **6 AI providers with automatic fallback** — Google Gemini, OpenRouter, Groq, Ollama Cloud,
   Hugging Face, and local Ollama. If the primary provider fails, the next one is tried — and
   the completion screen tells you which provider and model actually wrote the note, and which
@@ -137,7 +141,12 @@ extension's Details screen. To package it for the Chrome Web Store, see
 - **Warn about already-processed videos** — flag duplicates before they're created
   (default on).
 - **Cache transcripts on disk** — keep fetched transcripts under the plugin folder so an
-  Obsidian reload doesn't re-download them (default **off**; 7-day freshness).
+  Obsidian reload doesn't re-download them (default **off**; 7-day freshness). Gemini
+  transcriptions are cached the same way.
+- **Transcribe videos without captions** — have Gemini transcribe the audio when captions are
+  missing or blocked (default on; needs a Gemini key).
+- **Require a transcript** — stop instead of writing a note from the title and description
+  when no transcript can be had (default on).
 - **Prompt templates** — one editor per output format. Leave a template blank to use the
   built-in one; the transcript, metadata and formatting rules are always added for you. Each
   override is capped at 20,000 characters and persisted with a 500 ms debounce.
@@ -205,9 +214,13 @@ Key modules:
   environment-variable mode with a prefix.
 - Captions are the difference between a real analysis and a guess, so the two cases behave
   differently: a **hard failure** (age/region restricted, private, unavailable) stops the run
-  with a specific notice, while a video that merely has **no captions** still produces a
-  metadata-only note, with a warning that it may be thin. Videos that are merely
-  age-restricted usually still work, via the innertube fallback.
+  with a specific notice. A video with **no captions**, or whose captions YouTube refuses to
+  serve, is transcribed from its audio by Gemini (needs a Gemini key; uses your Gemini quota);
+  without that, the run stops rather than write a note from metadata. Turning off _Require a
+  transcript_ restores the old metadata-only note. Videos that are merely age-restricted
+  usually still work, via the innertube fallback.
+- Gemini transcription works on public videos only, and very long videos (beyond roughly
+  2–3 hours) can exceed the model's input limit; a transcription that stops early is flagged.
 - Native video ingestion (Gemini actually "watching" the video) requires a multimodal
   Gemini model; other providers summarize the transcript text.
 - Very long transcripts are truncated, and the completion screen says so with the real
