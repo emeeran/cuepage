@@ -258,6 +258,9 @@ describe('processYouTubeVideo pipeline', () => {
                 'captions',
             );
             expect(result.transcriptSource).toBe('captions');
+            // Captions say nothing about what is shown, so the video still goes along.
+            expect(mocks.createAnalysisPrompt).toHaveBeenCalledWith(expect.objectContaining({ videoAttached: true }));
+            expect(mocks.processWith.mock.calls[0]?.[5]).toMatchObject({ attachVideo: true });
         });
 
         it('records auto-generated captions as such', async () => {
@@ -949,6 +952,9 @@ describe('processYouTubeVideo pipeline', () => {
             );
             expect(mocks.processAIResponse.mock.calls[0]?.[7]).toBe('gemini');
             expect(result.warnings?.join(' ')).toContain("transcribed from the video's audio by Google Gemini");
+            // The transcript already holds the video's audio: never send the video a second time.
+            expect(mocks.createAnalysisPrompt).toHaveBeenCalledWith(expect.objectContaining({ videoAttached: false }));
+            expect(mocks.processWith.mock.calls[0]?.[5]).toMatchObject({ attachVideo: false });
             const details = spy.updates.filter(u => u.stage === 'transcript').map(u => u.detail ?? '');
             expect(details.some(detail => detail.includes('Gemini is transcribing'))).toBe(true);
         });

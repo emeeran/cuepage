@@ -275,6 +275,59 @@ describe('GeminiProvider.transcribeVideo', () => {
     });
 });
 
+describe('summarizing a transcript Gemini already made from the video', () => {
+    const realFetch = global.fetch;
+    afterEach(() => {
+        global.fetch = realFetch;
+    });
+
+    const VIDEO_PROMPT = `Analyze this YouTube video: https://www.youtube.com/watch?v=${VIDEO_ID}`;
+
+    async function sentBody(options?: { attachVideo?: boolean }): Promise<Record<string, unknown>> {
+        let body = '';
+        global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
+            body = String(init?.body);
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({ candidates: [{ content: { parts: [{ text: 'note' }] } }] }),
+                headers: new Headers(),
+            } as unknown as Response;
+        }) as unknown as typeof fetch;
+        await new GeminiProvider(KEY).process(VIDEO_PROMPT, options);
+        return JSON.parse(body) as Record<string, unknown>;
+    }
+
+    it('sends Gemini the prompt as text only when asked not to attach the video', async () => {
+        const withVideo = JSON.stringify(await sentBody());
+        const textOnly = await sentBody({ attachVideo: false });
+
+        expect(withVideo).toContain('fileData');
+        expect(JSON.stringify(textOnly)).not.toContain('fileData');
+        expect(textOnly.systemInstruction).toBeUndefined();
+    });
+
+    it('drops the watch-and-listen instructions from the prompt when the video is not attached', () => {
+        const service = new AIPromptService();
+        const base = {
+            videoData: { title: 'A video', description: 'about things' },
+            videoUrl: `https://www.youtube.com/watch?v=${VIDEO_ID}`,
+            transcript: 'the words that were said',
+            format: 'technical-analysis' as const,
+            // Quality mode is where the prompt asks the model to process the video multimodally.
+            performanceMode: 'quality' as const,
+        };
+
+        const withVideo = service.createAnalysisPrompt({ ...base, providerName: 'Google Gemini' });
+        const textOnly = service.createAnalysisPrompt({ ...base, providerName: 'Google Gemini', videoAttached: false });
+        const groq = service.createAnalysisPrompt({ ...base, providerName: 'Groq' });
+
+        expect(withVideo).toContain('Process video multimodally');
+        expect(textOnly).not.toContain('Process video multimodally');
+        expect(textOnly).toBe(groq);
+    });
+});
+
 describe('AIService.getVideoTranscriber', () => {
     it('finds the provider that can transcribe, and nothing when none can', () => {
         const textOnly: AIProvider = { name: 'Groq', model: 'm', process: jest.fn(async () => '') };

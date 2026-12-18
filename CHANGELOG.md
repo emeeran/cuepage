@@ -19,6 +19,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   video, so your network's YouTube throttling does not apply. Transcriptions are cached like
   captions, a cut-off transcription is flagged, and the completion screen says the transcript
   came from the audio. New setting _Transcribe videos without captions_ (on; needs a Gemini key).
+- **The video is not sent twice.** When Gemini made the transcript from the video, the
+  summary request goes as text only: attaching the video again would re-spend hundreds of
+  thousands of input tokens on the same audio, which right after a transcription tends to hit
+  the free tier's per-minute quota. The prompt's watch-the-video instructions are dropped
+  with it, so the model is not asked to describe what it cannot see.
 - **Notes record where their transcript came from:** `transcript_source: captions |
 auto-captions | gemini` in the frontmatter.
 

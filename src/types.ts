@@ -139,6 +139,12 @@ export interface AIRequestOptions {
      * `done_reason: "length"`) — the text is returned, but its end is missing.
      */
     onOutputTruncated?: () => void;
+    /**
+     * `false`: send the prompt as text only, never with the video attached. Set when
+     * the transcript was itself made from the video, so attaching it again would
+     * only spend input tokens (and the per-minute quota) on the same audio.
+     */
+    attachVideo?: boolean;
 }
 
 /** A timed transcript segment. Times are seconds since video start. */

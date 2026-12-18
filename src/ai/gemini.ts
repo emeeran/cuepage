@@ -212,7 +212,7 @@ export class GeminiProvider extends BaseAIProvider {
         // Enable multimodal analysis for YouTube videos only when the chosen Gemini model
         // is known to support audio/video input. We both attach the video as a `fileData`
         // part (so Gemini ingests the actual YouTube video) and add a system instruction.
-        if (isVideoAnalysis) {
+        if (isVideoAnalysis && options?.attachVideo !== false) {
             const modelSupportsAudioVideo = GeminiProvider.supportsVideoInput(this.model);
 
             const videoConfig: GeminiRequestBody & {

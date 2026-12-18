@@ -658,6 +658,11 @@ export default class YoutubeClipperPlugin extends Plugin {
                 warnings.push(transcriptTrimmedWarning(info));
             };
 
+            // A transcript Gemini made from the video already holds its audio, so the
+            // video is not attached again: that would re-spend input tokens — often
+            // the free tier's per-minute quota — on the same speech.
+            const attachVideo = transcript.source !== 'gemini';
+
             progress('prompt', 'Building prompt…');
             const prompt = promptService.createAnalysisPrompt({
                 videoData,
@@ -667,6 +672,7 @@ export default class YoutubeClipperPlugin extends Plugin {
                 segments,
                 performanceMode: performanceMode ?? this._settings.performanceMode ?? 'balanced',
                 providerName,
+                videoAttached: attachVideo,
                 userInstructions,
                 customPrompts: this._settings.customPrompts,
                 onTruncated,
@@ -733,6 +739,7 @@ export default class YoutubeClipperPlugin extends Plugin {
                         signal,
                         maxTokens: effectiveMaxTokens,
                         temperature: effectiveTemperature,
+                        attachVideo,
                         onOutputTruncated: () => {
                             outputTruncated = true;
                         },

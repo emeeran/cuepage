@@ -30,6 +30,12 @@ interface AnalysisPromptOptions {
     performanceMode?: PerformanceMode;
     /** AI provider name for conditional instructions */
     providerName?: string;
+    /**
+     * `false` when the model will get text only, whatever the provider — the
+     * transcript was made from the video, so it is not attached again. Drops the
+     * watch-and-listen instructions, which would otherwise invite invention.
+     */
+    videoAttached?: boolean;
     /** Custom user instructions injected into prompt */
     userInstructions?: string;
     /**
@@ -261,6 +267,8 @@ interface FullPromptContext {
     videoUrl: string;
     format: OutputFormat;
     providerName?: string;
+    /** True when the model gets text only: a text-only provider, or the video is not attached. */
+    textOnly: boolean;
     customPrompts?: Partial<Record<OutputFormat, string>>;
     /** True when segments are present and the format cites timestamps. */
     citeTimestamps: boolean;
@@ -303,11 +311,14 @@ export class AIPromptService {
             transcript,
             performanceMode = 'balanced',
             providerName,
+            videoAttached,
             userInstructions,
             customPrompts,
             segments,
             onTruncated,
         } = options;
+        const textOnly =
+            videoAttached === false || (Boolean(providerName) && !this.isMultimodalProvider(providerName ?? ''));
 
         // Segments are only passed when settings.includeTimestamps is on. The
         // complete-transcription format is excluded: its timestamp index is
@@ -324,7 +335,7 @@ export class AIPromptService {
             format,
             userInstructions,
             segments: citeTimestamps ? segments : undefined,
-            textOnlyProvider: Boolean(providerName) && !this.isMultimodalProvider(providerName ?? ''),
+            textOnlyProvider: textOnly,
             onTruncated,
         });
 
@@ -334,6 +345,7 @@ export class AIPromptService {
             videoUrl,
             format,
             providerName,
+            textOnly,
             customPrompts,
             citeTimestamps,
         });
@@ -441,7 +453,7 @@ export class AIPromptService {
      * mangle the frontmatter or waste tokens echoing placeholders.
      */
     private buildFullPrompt(context: FullPromptContext): string {
-        const { dataSection, videoUrl, format, providerName, customPrompts, citeTimestamps } = context;
+        const { dataSection, videoUrl, format, textOnly, customPrompts, citeTimestamps } = context;
 
         let template = this.resolveFormatTemplate(format, customPrompts);
 
@@ -471,7 +483,7 @@ export class AIPromptService {
         // that happens to read like a multimodal directive must survive. The mode
         // hint — the one instruction living in the data section — is stripped
         // separately, in buildDataSection.
-        if (providerName && !this.isMultimodalProvider(providerName)) {
+        if (textOnly) {
             instructions = this.stripMultimodalInstructions(instructions);
         }
 
