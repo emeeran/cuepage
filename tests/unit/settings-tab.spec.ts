@@ -36,6 +36,8 @@ function makeSettings(over: Partial<YouTubePluginSettings> = {}): YouTubePluginS
         includeTimestamps: true,
         warnOnDuplicates: true,
         persistTranscriptCache: false,
+        requireTranscript: true,
+        transcribeWithoutCaptions: true,
         customPrompts: {},
         defaultMaxTokens: 4096,
         defaultTemperature: 0.5,
@@ -330,6 +332,8 @@ describe('settings tab — generation and output settings', () => {
         ['Include timestamp links', 'includeTimestamps', true],
         ['Warn about already-processed videos', 'warnOnDuplicates', true],
         ['Cache transcripts on disk', 'persistTranscriptCache', false],
+        ['Transcribe videos without captions', 'transcribeWithoutCaptions', true],
+        ['Require a transcript', 'requireTranscript', true],
     ] as const)('toggling "%s" saves %s', async (name, field, initial) => {
         const m = mount(ready());
         const toggle = settingNamed(m.el, name).querySelector('.checkbox-container') as HTMLElement;

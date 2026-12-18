@@ -109,556 +109,329 @@
 }
 
 /* ============================================================================
-   BASE MODAL STYLING
+   YOUTUBE MODAL — layout
+   One surface (the modal itself), ~760px wide, laid out in rows so it fits on
+   screen without scrolling: header · link + preview · options · progress ·
+   actions. Colours come from the `--ytc-*` theme tokens above.
    ============================================================================ */
+
+/* The modal is the surface; Obsidian's own card is flattened into it. */
+.ytc-themed-modal {
+    width: min(760px, calc(100vw - 32px)) !important;
+    max-width: none !important;
+    max-height: calc(100vh - 48px) !important;
+    padding: 0 !important;
+    background: var(--ytc-bg-secondary) !important;
+    border: 1px solid var(--ytc-border) !important;
+    border-radius: 14px !important;
+    box-shadow: var(--ytc-shadow-lg) !important;
+    overflow-y: auto !important;
+    scrollbar-width: none !important;
+}
+.ytc-themed-modal::-webkit-scrollbar { display: none !important; }
+.ytc-themed-modal .modal-close-button { top: 18px !important; right: 18px !important; }
 
 .ytc-themed-modal .modal-content {
-    background: var(--ytc-bg-secondary) !important;
-    border-radius: 12px !important;
-    border: 1px solid var(--ytc-border) !important;
-    box-shadow: var(--ytc-shadow-lg) !important;
-    padding: 24px !important;
-    /* `min()` keeps the desktop 500px cap identical and clamps to a 24px gutter
-       on phones / narrow panes, where a bare 500px would overflow the viewport. */
-    max-width: min(500px, calc(100vw - 24px)) !important;
-}
-
-/* Labels */
-.ytc-themed-modal label {
-    color: var(--ytc-text-secondary) !important;
-    cursor: pointer !important;
-}
-
-/* Inputs & Textareas */
-.ytc-themed-modal input[type="url"],
-.ytc-themed-modal input[type="text"],
-.ytc-themed-modal textarea {
-    background: var(--ytc-bg-input) !important;
-    border: 1px solid var(--ytc-border) !important;
-    border-radius: 8px !important;
-    color: var(--ytc-text-primary) !important;
-    font-size: 0.95rem !important;
-    padding: 10px 12px !important;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
-    width: 100% !important;
-}
-
-.ytc-themed-modal input:hover,
-.ytc-themed-modal textarea:hover {
-    border-color: #525863 !important;
-}
-
-.ytc-themed-modal input:focus,
-.ytc-themed-modal textarea:focus {
-    border-color: var(--ytc-border-focus) !important;
-    box-shadow: var(--ytc-glow) !important;
-    outline: none !important;
-}
-
-/* Focus Visible */
-.ytc-themed-modal :focus-visible {
-    outline: 2px solid var(--ytc-accent) !important;
-    outline-offset: 2px !important;
-}
-
-/* Scrollbars */
-.ytc-themed-modal ::-webkit-scrollbar {
-    width: 8px !important;
-}
-.ytc-themed-modal ::-webkit-scrollbar-track {
-    background: var(--ytc-bg-primary) !important;
-    border-radius: 4px !important;
-}
-.ytc-themed-modal ::-webkit-scrollbar-thumb {
-    background: var(--ytc-border) !important;
-    border-radius: 4px !important;
-}
-.ytc-themed-modal ::-webkit-scrollbar-thumb:hover {
-    background: #525863 !important;
-}
-
-/* ============================================================================
-   TOP BAR
-   ============================================================================ */
-
-.ytc-top-bar {
-    display: flex !important;
-    align-items: center !important;
-    justify-content: space-between !important;
-    margin-bottom: 20px !important;
-}
-.ytc-top-bar h2 {
-    font-size: 1.25rem !important;
-    font-weight: 600 !important;
-    color: var(--ytc-text-primary) !important;
-    letter-spacing: -0.01em !important;
-    margin: 0 !important;
-    display: flex !important;
-    align-items: center !important;
-    gap: 8px !important;
-}
-.ytc-title-icon {
-    display: inline-flex !important;
-    align-items: center !important;
-    line-height: 1 !important;
-    flex-shrink: 0 !important;
-}
-.ytc-theme-toggle {
-    background: var(--ytc-bg-tertiary) !important;
-    border: 1px solid var(--ytc-border) !important;
-    border-radius: 6px !important;
-    cursor: pointer !important;
-    padding: 4px 8px !important;
-    font-size: 14px !important;
-    line-height: 1 !important;
-    transition: all 0.2s ease !important;
-}
-.ytc-theme-toggle:hover {
-    border-color: var(--ytc-accent) !important;
-    background: var(--ytc-bg-input) !important;
-}
-
-/* ============================================================================
-   URL SECTION
-   ============================================================================ */
-
-.ytc-url-section {
-    margin: 0 0 20px 0 !important;
-    position: relative !important;
-}
-
-.ytc-input-group {
-    position: relative !important;
-    display: flex !important;
-    align-items: center !important;
-}
-
-/* Paste Button */
-.ytc-paste-btn-integrated {
-    position: absolute !important; right: 6px !important; top: 50% !important; transform: translateY(-50%) !important;
-    background: var(--ytc-bg-tertiary) !important; color: var(--ytc-text-secondary) !important;
-    border: none !important; border-radius: 6px !important; padding: 4px 8px !important;
-    font-size: 0.8rem !important; font-weight: 500 !important; cursor: pointer !important;
-    transition: all 0.2s ease !important; display: flex !important; align-items: center !important; gap: 4px !important; height: 28px !important;
-}
-.ytc-paste-btn-integrated:hover { background: var(--ytc-accent) !important; color: white !important; }
-
-/* Validation Message */
-.ytc-validation-message {
-    position: absolute !important;
-    bottom: -20px !important;
-    left: 2px !important;
-    font-size: 12px !important;
-    font-weight: 500 !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-    max-width: 100% !important;
-    height: 20px !important;
-    display: flex !important;
-    align-items: center !important;
-}
-.ytc-validation-info { color: var(--ytc-text-muted) !important; }
-.ytc-validation-success { color: var(--ytc-success) !important; }
-.ytc-validation-error { color: var(--ytc-error) !important; }
-
-/* ============================================================================
-   VIDEO PREVIEW
-   ============================================================================ */
-
-.ytc-video-preview {
-    display: none;
-    margin-top: 4px !important;
-    padding: 6px !important;
-    background: var(--background-secondary) !important;
-    border-radius: 4px !important;
-    border: 1px solid var(--background-modifier-border) !important;
-}
-.ytc-video-preview.is-visible {
-    display: block !important;
-}
-
-.ytc-video-preview-content {
-    display: flex !important;
-    gap: 6px !important;
-    align-items: center !important;
-}
-
-.ytc-video-preview-thumb {
-    width: 60px !important;
-    height: 34px !important;
-    border-radius: 3px !important;
-    object-fit: cover !important;
-    background: var(--background-modifier-border) !important;
-    flex-shrink: 0 !important;
-}
-
-.ytc-video-preview-meta {
-    flex: 1 !important;
-    min-width: 0 !important;
-}
-
-.ytc-video-preview-title {
-    font-weight: 500 !important;
-    font-size: 0.8rem !important;
-    color: var(--text-normal) !important;
-    margin-bottom: 1px !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-    white-space: nowrap !important;
-}
-
-.ytc-video-preview-meta-row {
-    display: flex !important;
-    gap: 6px !important;
-    font-size: 0.7rem !important;
-    color: var(--text-muted) !important;
-}
-
-.ytc-provider-status {
-    margin-top: 3px !important;
-    padding: 3px 6px !important;
-    background: var(--background-primary) !important;
-    border-radius: 3px !important;
-    font-size: 0.8rem !important;
-    color: var(--text-muted) !important;
-    display: none;
-}
-.ytc-provider-status.is-visible {
-    display: block !important;
-}
-
-/* ============================================================================
-   SETTINGS SECTION
-   ============================================================================ */
-
-.ytc-settings-section {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 20px 24px 18px !important;
+    max-width: none !important;
     display: flex !important;
     flex-direction: column !important;
-    gap: 12px !important;
-    margin-bottom: 24px !important;
+    gap: 16px !important;
 }
 
-.ytc-controls-row {
-    display: flex !important;
-    flex-wrap: wrap !important;
-    gap: 12px !important;
-    align-items: flex-end !important;
-}
+.ytc-themed-modal label { color: var(--ytc-text-secondary) !important; cursor: pointer !important; }
 
-.ytc-field-label {
-    font-size: 0.7rem !important;
-    font-weight: 600 !important;
-    color: var(--ytc-text-muted) !important;
-    margin-bottom: 6px !important;
-    letter-spacing: 0.05em !important;
-    display: block !important;
-}
-
-/* Selects */
+/* Inputs, textareas and selects share one look */
+.ytc-themed-modal input[type="url"],
+.ytc-themed-modal input[type="text"],
+.ytc-themed-modal textarea,
 .ytc-themed-modal select {
     background: var(--ytc-bg-input) !important;
     border: 1px solid var(--ytc-border) !important;
     border-radius: 8px !important;
     color: var(--ytc-text-primary) !important;
     font-size: 0.9rem !important;
-    padding: 8px 12px !important;
-    height: 38px !important;
-    cursor: pointer !important; transition: all 0.2s ease !important;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+    width: 100% !important;
+    box-shadow: none !important;
 }
+.ytc-themed-modal input[type="url"],
+.ytc-themed-modal input[type="text"] { height: 40px !important; padding: 0 92px 0 12px !important; }
+.ytc-themed-modal select { height: 36px !important; padding: 0 28px 0 10px !important; cursor: pointer !important; }
+.ytc-themed-modal input:hover,
+.ytc-themed-modal textarea:hover,
 .ytc-themed-modal select:hover { border-color: var(--ytc-text-muted) !important; }
-.ytc-themed-modal select:focus { border-color: var(--ytc-border-focus) !important; box-shadow: var(--ytc-glow) !important; }
-
-/* Provider row — always visible below controls */
-.ytc-provider-row {
-    margin-top: 10px !important;
+.ytc-themed-modal input:focus,
+.ytc-themed-modal textarea:focus,
+.ytc-themed-modal select:focus {
+    border-color: var(--ytc-border-focus) !important;
+    box-shadow: var(--ytc-glow) !important;
+    outline: none !important;
 }
+.ytc-themed-modal :focus-visible { outline: 2px solid var(--ytc-accent) !important; outline-offset: 2px !important; }
+.ytc-themed-modal input:disabled { opacity: 0.6 !important; }
 
-/* AI Toggle Button */
-.ytc-ai-toggle-btn {
-    background: var(--ytc-bg-input) !important;
-    border: 1px solid var(--ytc-border) !important;
-    border-radius: 8px !important;
-    height: 38px !important;
-    padding: 0 12px !important;
+/* ── Header ─────────────────────────────────────────────────────────── */
+.ytc-top-bar {
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
-    cursor: pointer !important;
-    transition: all 0.2s ease !important;
-    user-select: none !important;
+    /* Room for Obsidian's close button in the corner */
+    padding-right: 32px !important;
 }
-
-.ytc-ai-summary {
-    font-size: 0.9rem !important;
+.ytc-top-bar h2 {
+    font-size: 1.1rem !important;
+    font-weight: 600 !important;
     color: var(--ytc-text-primary) !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
+    margin: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
 }
+.ytc-title-icon { display: inline-flex !important; align-items: center !important; line-height: 1 !important; flex-shrink: 0 !important; }
+.ytc-theme-toggle {
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+    cursor: pointer !important;
+    padding: 4px 6px !important;
+    font-size: 14px !important;
+    line-height: 1 !important;
+}
+.ytc-theme-toggle:hover { border-color: var(--ytc-border) !important; background: var(--ytc-bg-tertiary) !important; }
 
-.ytc-ai-chevron {
-    transition: transform 0.2s ease !important;
-    opacity: 0.5 !important;
-    margin-left: 8px !important;
-    flex-shrink: 0 !important;
+/* ── Link, preview, status ──────────────────────────────────────────── */
+.ytc-url-section { display: flex !important; flex-direction: column !important; gap: 8px !important; }
+.ytc-input-group { position: relative !important; display: flex !important; align-items: center !important; }
+.ytc-paste-btn-integrated {
+    position: absolute !important;
+    right: 5px !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    height: 30px !important;
+    padding: 0 10px !important;
+    border: none !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+    background: var(--ytc-bg-tertiary) !important;
     color: var(--ytc-text-secondary) !important;
+    font-size: 0.8rem !important;
+    font-weight: 500 !important;
+    cursor: pointer !important;
 }
+.ytc-paste-btn-integrated:hover { background: var(--ytc-accent) !important; color: white !important; }
 
-/* AI Content Panel */
-.ytc-ai-content {
-    background: var(--ytc-bg-secondary) !important;
-    border: 1px solid var(--ytc-border) !important;
-    border-radius: 8px !important;
-    padding: 16px !important;
+.ytc-video-preview {
     display: none;
-    margin-top: -4px !important;
-}
-.ytc-ai-content.is-visible {
-    display: block !important;
-}
-
-/* AI Settings */
-.ytc-ai-settings {
+    padding: 6px !important;
     background: var(--ytc-bg-primary) !important;
     border: 1px solid var(--ytc-border) !important;
     border-radius: 8px !important;
-    overflow: hidden !important;
 }
-.ytc-ai-header {
-    padding: 10px 14px !important; background: var(--ytc-bg-secondary) !important;
-    border-bottom: 1px solid transparent !important; transition: all 0.2s ease !important; cursor: pointer !important;
+.ytc-video-preview.is-visible { display: block !important; }
+.ytc-video-preview-content { display: flex !important; gap: 10px !important; align-items: center !important; }
+.ytc-video-preview-thumb {
+    width: 64px !important;
+    height: 36px !important;
+    border-radius: 4px !important;
+    object-fit: cover !important;
+    background: var(--ytc-bg-tertiary) !important;
+    flex-shrink: 0 !important;
 }
-.ytc-ai-header:hover { background: var(--ytc-bg-tertiary) !important; }
-.ytc-ai-header.expanded { border-bottom-color: var(--ytc-border) !important; }
-.ytc-ai-header:focus-visible { background: var(--ytc-bg-tertiary) !important; outline: 2px solid var(--ytc-accent) !important; outline-offset: -2px !important; }
-
-/* Model Row */
-.ytc-model-row {
-    margin-top: 16px !important;
-}
-
-.ytc-model-input-group {
-    display: flex !important;
-    gap: 8px !important;
-    align-items: center !important;
-}
-
-.ytc-model-select {
+.ytc-video-preview-meta {
     flex: 1 !important;
-    width: 100% !important;
-    padding: 10px 12px !important;
-    border: 1px solid var(--background-modifier-border) !important;
+    min-width: 0 !important;
+    display: flex !important;
+    align-items: baseline !important;
+    gap: 8px !important;
+}
+.ytc-video-preview-title {
+    font-weight: 500 !important;
+    font-size: 0.85rem !important;
+    color: var(--ytc-text-primary) !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    min-width: 0 !important;
+}
+.ytc-video-preview-meta-row {
+    display: flex !important;
+    gap: 6px !important;
+    font-size: 0.75rem !important;
+    color: var(--ytc-text-muted) !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+}
+.ytc-video-preview-meta-row span:empty { display: none !important; }
+
+.ytc-status-row {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 4px 12px !important;
+    font-size: 12px !important;
+}
+.ytc-validation-message { font-weight: 500 !important; }
+.ytc-validation-message:empty { display: none !important; }
+.ytc-validation-info { color: var(--ytc-text-muted) !important; }
+.ytc-validation-success { color: var(--ytc-success) !important; }
+.ytc-validation-error { color: var(--ytc-error) !important; }
+
+/* ── Options: Format · Provider · Model ─────────────────────────────── */
+.ytc-options { display: flex !important; flex-direction: column !important; gap: 8px !important; }
+.ytc-controls-row {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr 1.4fr !important;
+    gap: 12px !important;
+    align-items: end !important;
+}
+.ytc-field-label {
+    display: block !important;
+    font-size: 0.75rem !important;
+    font-weight: 500 !important;
+    color: var(--ytc-text-muted) !important;
+    margin-bottom: 4px !important;
+}
+.ytc-model-input-group { display: flex !important; gap: 4px !important; align-items: center !important; }
+.ytc-model-select { flex: 1 !important; min-width: 0 !important; }
+.ytc-icon-btn {
+    width: 32px !important;
+    height: 36px !important;
+    padding: 0 !important;
+    flex-shrink: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    background: transparent !important;
+    border: 1px solid var(--ytc-border) !important;
     border-radius: 8px !important;
-    font-size: 0.95rem !important;
-    background: var(--background-primary) !important;
-    height: 42px !important;
+    box-shadow: none !important;
+    color: var(--ytc-text-secondary) !important;
+    font-size: 1rem !important;
     cursor: pointer !important;
 }
+.ytc-icon-btn:hover { background: var(--ytc-bg-tertiary) !important; color: var(--ytc-text-primary) !important; }
 
-/* User Instructions */
-.ytc-user-instructions-wrapper {
-    margin-top: 8px !important;
+.ytc-instructions-toggle {
+    align-self: flex-start !important;
+    background: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 2px 0 !important;
+    height: auto !important;
+    color: var(--ytc-accent) !important;
+    font-size: 0.8rem !important;
+    cursor: pointer !important;
 }
-
+.ytc-instructions-toggle:hover { text-decoration: underline !important; }
+.ytc-user-instructions-wrapper { display: none; }
+.ytc-user-instructions-wrapper.is-visible { display: block !important; }
 .ytc-user-instructions-textarea {
-    width: 100% !important;
-    height: 60px !important;
+    height: 56px !important;
     resize: vertical !important;
-    font-size: 0.85rem !important;
-    color: var(--ytc-text-secondary) !important;
-    background: var(--ytc-bg-input) !important;
-    border-radius: 8px !important;
-    border: 1px solid var(--ytc-border) !important;
-    margin-top: 8px !important;
-    padding: 8px 12px !important;
+    padding: 8px 10px !important;
     font-family: inherit !important;
-    box-sizing: border-box !important;
-    outline: none !important;
-    transition: border-color 0.2s ease !important;
+    font-size: 0.85rem !important;
 }
 
-/* ============================================================================
-   PROGRESS SECTION
-   ============================================================================ */
-
+/* ── Progress and results ───────────────────────────────────────────── */
 .ytc-progress-container {
-    margin-top: 6px !important;
     display: none;
+    padding: 12px 14px !important;
+    background: var(--ytc-bg-primary) !important;
+    border: 1px solid var(--ytc-border) !important;
+    border-radius: 10px !important;
 }
-.ytc-progress-container.is-visible {
-    display: block !important;
-}
-
+.ytc-progress-container.is-visible { display: block !important; }
 .ytc-progress-info-row {
     display: flex !important;
     justify-content: space-between !important;
-    align-items: center !important;
-    margin-bottom: 6px !important;
+    align-items: baseline !important;
+    gap: 12px !important;
+    margin-bottom: 8px !important;
 }
-
-.ytc-progress-text {
-    font-weight: 500 !important;
-    font-size: 13px !important;
-    color: #00b894 !important;
-}
-
+.ytc-progress-text { font-weight: 500 !important; font-size: 13px !important; color: var(--ytc-text-primary) !important; }
 .ytc-progress-timer {
-    font-family: monospace !important;
+    font-family: var(--font-monospace, monospace) !important;
     font-variant-numeric: tabular-nums !important;
     font-size: 12px !important;
     color: var(--ytc-text-muted) !important;
 }
-
 .ytc-progress-bar-track {
     width: 100% !important;
-    height: 6px !important;
+    height: 4px !important;
     background-color: var(--ytc-bg-tertiary) !important;
-    border-radius: 3px !important;
+    border-radius: 2px !important;
     overflow: hidden !important;
-    position: relative !important;
 }
-
 .ytc-progress-bar-fill {
     height: 100% !important;
-    background: linear-gradient(90deg, var(--ytc-accent), #34d399) !important;
-    border-radius: 3px !important;
+    background: var(--ytc-accent) !important;
+    border-radius: 2px !important;
     /* Set per stage by setProgressBar(). It must be a variable: an inline
        `width` loses to this rule's !important, which left the bar empty. */
     width: var(--ytc-progress, 0%) !important;
     transition: width 0.3s ease !important;
-    position: relative !important;
 }
+/* Results only take space once there is something in them; a long batch scrolls inside. */
+.ytc-progress-result:empty { display: none !important; }
+.ytc-progress-result { margin-top: 10px !important; max-height: 34vh !important; overflow-y: auto !important; }
 
-/* ============================================================================
-   ACTION BUTTONS
-   ============================================================================ */
-
+/* ── Actions ────────────────────────────────────────────────────────── */
 .ytc-actions-row {
     display: flex !important;
-    flex-direction: row !important;
     flex-wrap: wrap !important;
     align-items: center !important;
-    justify-content: center !important;
-    gap: 12px !important;
-    margin-top: 24px !important;
-    padding-top: 20px !important;
+    gap: 8px !important;
+    padding-top: 14px !important;
     border-top: 1px solid var(--ytc-border) !important;
 }
-
-.ytc-actions-spacer {
-    flex: 1 !important;
-}
-
-.ytc-secondary-actions {
-    display: none;
-    flex-wrap: wrap !important;
-    gap: 8px !important;
-}
-.ytc-secondary-actions.is-visible {
-    display: flex !important;
-}
-
-.ytc-process-btn {
-    min-width: 120px !important;
-}
+.ytc-actions-spacer { flex: 1 !important; }
+.ytc-secondary-actions { display: none; flex-wrap: wrap !important; gap: 8px !important; }
+.ytc-secondary-actions.is-visible { display: flex !important; }
 
 .ytc-action-btn {
-    width: 100% !important; padding: 12px !important; border-radius: 10px !important;
-    font-weight: 600 !important; font-size: 0.95rem !important; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
-    display: flex !important; align-items: center !important; justify-content: center !important; gap: 8px !important; border: none !important; cursor: pointer !important;
-    position: relative !important; overflow: hidden !important;
-}
-.ytc-action-btn:active { transform: translateY(1px) !important; box-shadow: none !important; }
-
-.ytc-primary-btn {
-    background: var(--ytc-accent-gradient) !important; color: white !important;
-    box-shadow: 0 4px 12px rgba(13, 148, 136, 0.25), 0 2px 4px rgba(13, 148, 136, 0.15) !important;
-    border: 1px solid rgba(255,255,255,0.1) !important;
-}
-.ytc-primary-btn:hover {
-    transform: translateY(-2px) !important;
-    box-shadow: 0 6px 16px rgba(13, 148, 136, 0.35), 0 4px 8px rgba(13, 148, 136, 0.2) !important;
-    filter: brightness(1.05) !important;
-}
-
-.ytc-secondary-btn {
-    background: var(--ytc-bg-input) !important; color: var(--ytc-text-primary) !important;
-    border: 1px solid var(--ytc-border) !important;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.05) !important;
-}
-.ytc-secondary-btn:hover {
-    background: var(--ytc-bg-tertiary) !important;
-    border-color: var(--ytc-text-muted) !important;
-    transform: translateY(-1px) !important;
-    box-shadow: 0 4px 6px rgba(0,0,0,0.08) !important;
-}
-
-.ytc-ghost-btn {
-    background: transparent !important; color: var(--ytc-text-muted) !important;
-    padding: 8px !important; width: auto !important; margin: 0 auto !important;
-    font-size: 0.85rem !important; font-weight: 500 !important;
-}
-.ytc-ghost-btn:hover { color: var(--ytc-text-primary) !important; background: var(--ytc-bg-tertiary) !important; border-radius: 6px !important; }
-
-/* Icon-only buttons with hover labels */
-.ytc-icon-only-btn {
     width: auto !important;
-    min-width: 44px !important;
-    max-width: 44px !important;
-    padding: 10px !important;
-    position: relative !important;
-}
-.ytc-icon-only-btn .ytc-btn-label {
-    display: none !important;
-}
-.ytc-icon-only-btn .ytc-btn-icon {
-    font-size: 1.1rem !important;
-    line-height: 1 !important;
-}
-.ytc-icon-only-btn:hover {
-    max-width: 200px !important;
-}
-.ytc-icon-only-btn:hover .ytc-btn-label {
-    display: inline !important;
-}
-.ytc-icon-only-btn:hover .ytc-btn-icon {
-    font-size: 0.95rem !important;
-}
-
-/* Icon Buttons */
-.ytc-icon-btn {
-    background: transparent !important;
-    border: 1px solid var(--ytc-border) !important;
-    color: var(--ytc-text-secondary) !important;
-    border-radius: 6px !important;
-    width: 32px !important;
-    height: 38px !important;
-    display: flex !important;
+    height: 34px !important;
+    padding: 0 14px !important;
+    border-radius: 8px !important;
+    font-weight: 500 !important;
+    font-size: 0.875rem !important;
+    display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
+    gap: 6px !important;
     cursor: pointer !important;
-    transition: all 0.2s ease !important;
-    font-size: 1rem !important;
-    padding: 0 !important;
-    flex-shrink: 0 !important;
+    transition: background 0.15s ease, border-color 0.15s ease, filter 0.15s ease !important;
 }
-.ytc-icon-btn:hover {
-    background: var(--ytc-bg-tertiary) !important;
+.ytc-btn-icon { line-height: 1 !important; }
+.ytc-process-btn { min-width: 132px !important; }
+/* Shown while there is something to process; after a save, "New" takes its place. */
+.ytc-process-btn:not(.is-visible) { display: none !important; }
+.ytc-primary-btn {
+    background: var(--ytc-accent) !important;
+    color: white !important;
+    border: 1px solid transparent !important;
+    box-shadow: none !important;
+}
+.ytc-primary-btn:hover { filter: brightness(1.08) !important; }
+.ytc-secondary-btn {
+    background: var(--ytc-bg-input) !important;
     color: var(--ytc-text-primary) !important;
-    border-color: var(--ytc-text-muted) !important;
-    transform: translateY(-1px) !important;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.05) !important;
+    border: 1px solid var(--ytc-border) !important;
+    box-shadow: none !important;
 }
-
-/* ============================================================================
-   ANIMATIONS
-   ============================================================================ */
-
-@keyframes ytc-slide-down {
-    from { opacity: 0; transform: translateY(-10px); }
-    to { opacity: 1; transform: translateY(0); }
+.ytc-secondary-btn:hover { background: var(--ytc-bg-tertiary) !important; }
+.ytc-ghost-btn {
+    background: transparent !important;
+    color: var(--ytc-text-muted) !important;
+    border: 1px solid transparent !important;
+    box-shadow: none !important;
 }
+.ytc-ghost-btn:hover { color: var(--ytc-text-primary) !important; background: var(--ytc-bg-tertiary) !important; }
 
 /* ============================================================================
    COMPACT SETTINGS STYLES — Two Column
@@ -905,12 +678,9 @@
    ============================================================================ */
 
 /* ── YouTube modal: controls ─────────────────────────────────────────── */
-.ytc-controls-cell { flex: 1 !important; min-width: 0 !important; }
+.ytc-controls-cell { min-width: 0 !important; }
 
-.ytc-ai-toggle-btn.active { border-color: var(--ytc-accent) !important; }
-.ytc-ai-toggle-btn.active .ytc-ai-chevron { transform: rotate(180deg) !important; }
-
-.ytc-model-select.is-flashing { background: var(--background-modifier-hover) !important; }
+.ytc-model-select.is-flashing { border-color: var(--ytc-accent) !important; }
 .ytc-model-count-option {
     font-weight: 600 !important;
     font-size: 12px !important;
@@ -935,31 +705,29 @@
     font-size: 11px !important;
     color: var(--text-muted) !important;
     padding: 0 2px !important;
+    height: auto !important;
 }
 
 /* Hidden but still taking its space (so a row does not reflow) */
 .ytc-invisible { visibility: hidden !important; }
 
-.ytc-primary-btn:disabled { opacity: 0.5 !important; cursor: not-allowed !important; }
+.ytc-primary-btn:disabled { opacity: 0.5 !important; cursor: not-allowed !important; filter: none !important; }
 
-.ytc-url-count-hint {
-    font-size: 12px !important;
-    color: var(--text-muted) !important;
-    margin-top: 4px !important;
-}
+.ytc-url-count-hint { color: var(--ytc-text-muted) !important; }
 .ytc-url-count-hint:empty { display: none !important; }
 
 /* ── YouTube modal: progress + results ───────────────────────────────── */
 .ytc-progress-stages {
     display: flex !important;
     flex-wrap: wrap !important;
-    gap: 10px !important;
-    margin-bottom: 6px !important;
+    gap: 14px !important;
+    margin-bottom: 8px !important;
     font-size: 12px !important;
 }
 .ytc-progress-stage { color: var(--text-muted) !important; font-weight: 400 !important; }
 .ytc-progress-stage[data-state="pending"] { opacity: 0.55 !important; }
 .ytc-progress-stage[data-state="done"] { opacity: 0.9 !important; }
+.ytc-progress-stage[data-state="failed"] { color: var(--ytc-error) !important; opacity: 1 !important; font-weight: 600 !important; }
 .ytc-progress-stage[data-state="active"] {
     color: var(--ytc-accent, #00b894) !important;
     opacity: 1 !important;
@@ -977,15 +745,25 @@
 .ytc-batch-row-index { flex-shrink: 0 !important; }
 .ytc-muted { color: var(--text-muted) !important; }
 
-.ytc-detail-line { font-size: 12px !important; color: var(--text-muted) !important; margin-top: 4px !important; }
-.ytc-detail-line.is-error { color: var(--text-error, #d63031) !important; }
+.ytc-detail-line { font-size: 12px !important; color: var(--ytc-text-muted) !important; margin-top: 4px !important; }
+/* The error, once: a tinted box that keeps the message's own line breaks. */
+.ytc-detail-line.is-error {
+    color: var(--ytc-error) !important;
+    white-space: pre-line !important;
+    line-height: 1.45 !important;
+    padding: 8px 10px !important;
+    margin-top: 0 !important;
+    border-radius: 8px !important;
+    border-left: 3px solid var(--ytc-error) !important;
+    background: color-mix(in srgb, var(--ytc-error) 10%, transparent) !important;
+}
 .ytc-note-link { cursor: pointer !important; text-decoration: underline !important; }
 
 .ytc-error-actions {
     display: flex !important;
     flex-wrap: wrap !important;
     gap: 8px !important;
-    margin-top: 8px !important;
+    margin-top: 10px !important;
 }
 
 /* Clipboard fallback: must be in the DOM to be selected, never seen */
@@ -1035,29 +813,15 @@
  * left to Obsidian's own modal sizing (`100vw` is the app viewport on mobile,
  * hence `calc(100vw - 24px)` = 12px gutters on each side).
  */
-@media (max-width: 520px) {
+@media (max-width: 600px) {
     /* Full-width modal with gutters */
-    .ytc-themed-modal .modal-content {
+    .ytc-themed-modal {
         width: calc(100vw - 24px) !important;
-        max-width: none !important;
     }
 
-    /* Format + AI toggle: two columns are too tight at this width, so each gets
-       its own full-width row (`.ytc-controls-cell { flex: 1 }` only affects the
-       main axis, which is now vertical). */
+    /* Format / Provider / Model: one per row at this width */
     .ytc-controls-row {
-        flex-direction: column !important;
-        align-items: stretch !important;
-    }
-
-    /* Four-button action row: drop the 44px icon cap so the buttons share the
-       width; `flex-wrap` above moves them onto a second line below ~340px. */
-    .ytc-actions-row .ytc-icon-only-btn {
-        flex: 1 1 auto !important;
-        max-width: none !important;
-    }
-    .ytc-actions-row .ytc-icon-only-btn:hover {
-        max-width: none !important;
+        grid-template-columns: 1fr !important;
     }
 
     /* Settings tab: one column reads better on a phone */

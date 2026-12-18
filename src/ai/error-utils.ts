@@ -15,6 +15,13 @@ export const MODEL_LIST_TIMEOUT_MS = 15000;
  */
 export const REQUEST_TIMEOUT_MS = 60000;
 
+/**
+ * Ceiling for a provider transcribing a whole video from its audio. Gemini ingests
+ * the video before writing a word, and an hour of speech is ~12k output tokens, so
+ * this sits far above {@link REQUEST_TIMEOUT_MS}. Cancelling still stops it at once.
+ */
+export const TRANSCRIPTION_TIMEOUT_MS = 10 * 60 * 1000;
+
 type AbortSignalStatic = typeof AbortSignal & {
     any?: (signals: AbortSignal[]) => AbortSignal;
     timeout?: (ms: number) => AbortSignal;

@@ -364,15 +364,32 @@ describe('YouTubeUrlModal — styling hooks (classes, not inline styles)', () =>
         expect(clear?.classList.contains('ytc-invisible')).toBe(true);
     });
 
-    it('opens the AI panel by class: the toggle gets `.active`, which draws the accent border', () => {
+    it('shows Format, Provider and Model side by side, with nothing to expand first', () => {
         const h = openModal();
-        const toggle = h.el.querySelector<HTMLElement>('.ytc-ai-toggle-btn');
-        toggle?.click();
+        const labels = [...h.el.querySelectorAll('.ytc-controls-row .ytc-field-label')].map(l => l.textContent);
 
-        expect(toggle?.classList.contains('active')).toBe(true);
-        expect(h.el.querySelector('.ytc-ai-content')?.classList.contains('is-visible')).toBe(true);
+        expect(labels).toEqual(['Format', 'Provider', 'Model']);
+        expect(h.el.querySelector('#ytc-provider-select')).not.toBeNull();
+        expect(h.el.querySelector('#ytc-model-select')).not.toBeNull();
+    });
+
+    it('keeps the instructions behind a toggle until wanted, and open while they hold text', () => {
+        const h = openModal();
+        const toggle = h.el.querySelector<HTMLButtonElement>('.ytc-instructions-toggle');
+        const wrapper = h.el.querySelector('.ytc-user-instructions-wrapper');
+        expect(wrapper?.classList.contains('is-visible')).toBe(false);
+
         toggle?.click();
-        expect(toggle?.classList.contains('active')).toBe(false);
+        expect(wrapper?.classList.contains('is-visible')).toBe(true);
+        expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+
+        const textarea = h.el.querySelector<HTMLTextAreaElement>('.ytc-user-instructions-textarea');
+        if (textarea) {
+            textarea.value = 'focus on the code';
+            textarea.dispatchEvent(new Event('input'));
+        }
+        toggle?.click();
+        expect(wrapper?.classList.contains('is-visible')).toBe(true);
     });
 
     it('leaves the URL hint empty (collapsed by `:empty`) until there is something to say', () => {
@@ -392,8 +409,11 @@ describe('YouTubeUrlModal — styling hooks (classes, not inline styles)', () =>
         processButton(h).click();
         await settle();
 
-        const error = Array.from(h.el.querySelectorAll('.ytc-detail-line')).find(l => l.textContent?.includes('❌'));
-        expect(error?.classList.contains('is-error')).toBe(true);
+        const errors = h.el.querySelectorAll('.ytc-detail-line.is-error');
+        expect(errors).toHaveLength(1);
+        expect(errors[0]?.textContent).toBe('quota exhausted');
+        // Said once: the status line under the link does not repeat it.
+        expect(h.el.querySelector('.ytc-validation-message')?.textContent).toBe('');
         expect(h.el.querySelector(`a.ytc-note-link[title="${NOTE_A}"]`)).not.toBeNull();
         expect(h.el.querySelectorAll('.ytc-batch-row')).toHaveLength(2);
     });

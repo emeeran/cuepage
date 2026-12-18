@@ -1,6 +1,6 @@
 /* eslint-disable max-lines */
 import { handleError } from './services/error-handler';
-import { logger, LogLevel, setLogLevel } from './services/logger';
+import { errorMessage, logger, LogLevel, setLogLevel } from './services/logger';
 import { MESSAGES } from './constants/index';
 import {
     AIResponse,
@@ -11,6 +11,8 @@ import {
     ProcessingResult,
     TranscriptFailureReason,
     TranscriptSegment,
+    TranscriptSource,
+    VideoData,
     YouTubePluginSettings,
 } from './types';
 import { AIService } from './services/ai-service';
@@ -70,8 +72,68 @@ const TRANSCRIPT_FAILURE_MESSAGES: Record<TranscriptFailureReason, string> = {
 
 const NO_CAPTIONS_MESSAGE = TRANSCRIPT_FAILURE_MESSAGES['no-captions'];
 
+/** Legacy transcript path failing outright (no typed reason to show). */
+const TRANSCRIPT_FETCH_FAILED_MESSAGE = '⚠️ Could not fetch the transcript.';
+
+/**
+ * Caption failures that transcribing the audio can get around: there are no
+ * captions, or YouTube refused or throttled the download. Transcription fetches
+ * the video from Google's side, so a per-IP 429 here does not apply there.
+ * Private, removed and restricted videos stay out of reach either way.
+ */
+const TRANSCRIBABLE_FAILURES: ReadonlySet<TranscriptFailureReason> = new Set<TranscriptFailureReason>([
+    'no-captions',
+    'unknown',
+    'network',
+]);
+
+const TRANSCRIPTION_DISABLED_HINT =
+    '🎙️ Turn on "Transcribe videos without captions" in settings to have Gemini transcribe it from the audio.';
+
+const TRANSCRIPTION_UNAVAILABLE_HINT =
+    '🎙️ Add a Gemini API key in settings to have videos without captions transcribed from their audio.';
+
+const NO_NOTE_WITHOUT_TRANSCRIPT =
+    'No note was written: without a transcript it could only be guessed from the title and description.';
+
+const TRANSCRIPTION_TRUNCATED_WARNING =
+    'The transcription stopped before the end of the video, so the note covers the first part only.';
+
 const METADATA_ONLY_WARNING =
-    'No captions available — the note was generated from video metadata only, so it may be thin.';
+    'No transcript — the note was generated from the title and description only, so it is mostly guesswork.';
+
+/** What the caption fetch found. `missing` may still be rescued by transcription; `failed` cannot. */
+type CaptionFetch =
+    | {
+          kind: 'transcript';
+          fullText: string;
+          segments?: TranscriptSegment[];
+          truncated?: boolean;
+          source?: TranscriptSource;
+      }
+    | { kind: 'missing'; reason: TranscriptFailureReason; message: string }
+    | { kind: 'failed'; error: string };
+
+/** One run's context for the transcript step. */
+interface TranscriptRun {
+    videoId: string;
+    videoData: VideoData;
+    signal: AbortSignal;
+    progress: (stage: ProcessStage, detail?: string) => void;
+    warnings: string[];
+}
+
+/** The transcript a note is built from; no `fullText` only for an allowed metadata-only note. */
+type ResolvedTranscript =
+    | {
+          ok: true;
+          kind: 'transcript';
+          fullText?: string;
+          segments?: TranscriptSegment[];
+          truncated?: boolean;
+          source?: TranscriptSource;
+      }
+    | { ok: false; error: string };
 
 /**
  * Warning for the transcript *source* ceiling (transcript-service stops reading
@@ -565,15 +627,21 @@ export default class YoutubeClipperPlugin extends Plugin {
             assertLive();
 
             progress('transcript', 'Fetching transcript…');
-            const transcript = await this.fetchTranscript(videoService, videoId, signal);
+            const captions = await this.fetchTranscript(videoService, videoId, signal);
+            assertLive();
+            const transcript = await this.resolveTranscript(captions, {
+                videoId,
+                videoData,
+                signal,
+                progress,
+                warnings,
+            });
             assertLive();
             if (!transcript.ok) {
                 result.error = transcript.error;
                 return result;
             }
-            if (!transcript.fullText) {
-                warnings.push(METADATA_ONLY_WARNING);
-            }
+            result.transcriptSource = transcript.source;
             if (transcript.truncated) {
                 // The source ceiling fired inside the transcript service.
                 result.transcriptTruncated = true;
@@ -590,6 +658,11 @@ export default class YoutubeClipperPlugin extends Plugin {
                 warnings.push(transcriptTrimmedWarning(info));
             };
 
+            // A transcript Gemini made from the video already holds its audio, so the
+            // video is not attached again: that would re-spend input tokens — often
+            // the free tier's per-minute quota — on the same speech.
+            const attachVideo = transcript.source !== 'gemini';
+
             progress('prompt', 'Building prompt…');
             const prompt = promptService.createAnalysisPrompt({
                 videoData,
@@ -599,6 +672,7 @@ export default class YoutubeClipperPlugin extends Plugin {
                 segments,
                 performanceMode: performanceMode ?? this._settings.performanceMode ?? 'balanced',
                 providerName,
+                videoAttached: attachVideo,
                 userInstructions,
                 customPrompts: this._settings.customPrompts,
                 onTruncated,
@@ -665,6 +739,7 @@ export default class YoutubeClipperPlugin extends Plugin {
                         signal,
                         maxTokens: effectiveMaxTokens,
                         temperature: effectiveTemperature,
+                        attachVideo,
                         onOutputTruncated: () => {
                             outputTruncated = true;
                         },
@@ -737,6 +812,7 @@ export default class YoutubeClipperPlugin extends Plugin {
                 videoData,
                 url,
                 segments,
+                transcript.source,
             );
 
             progress('save', 'Saving note…');
@@ -792,19 +868,20 @@ export default class YoutubeClipperPlugin extends Plugin {
     }
 
     /**
-     * Fetch a transcript, preferring the typed outcome API (which explains
-     * *why* a transcript is missing) and falling back to the legacy
-     * `{ fullText }` API when the service does not implement it.
+     * Fetch the video's captions, preferring the typed outcome API (which explains
+     * *why* a transcript is missing) and falling back to the legacy `{ fullText }`
+     * API when the service does not implement it.
+     *
+     * Three answers: a transcript; `missing`, which transcription can still rescue
+     * (no captions, YouTube blocking or throttling the download); or `failed`, which
+     * nothing can (private, removed, restricted) — already shown to the user.
      */
     // eslint-disable-next-line max-lines-per-function, complexity
     private async fetchTranscript(
         videoService: YouTubeVideoService,
         videoId: string,
         signal?: AbortSignal,
-    ): Promise<
-        | { ok: true; fullText?: string; segments?: TranscriptSegment[]; truncated?: boolean }
-        | { ok: false; error: string; reason?: TranscriptFailureReason }
-    > {
+    ): Promise<CaptionFetch> {
         const language = this._settings.transcriptLanguage;
 
         if (typeof videoService.fetchTranscriptOutcome === 'function') {
@@ -812,11 +889,9 @@ export default class YoutubeClipperPlugin extends Plugin {
                 const outcome = await videoService.fetchTranscriptOutcome(videoId, language, signal);
 
                 if (outcome.ok) {
-                    const { fullText, segments, truncated } = outcome.transcript;
+                    const { fullText, segments, truncated, isAutoGenerated } = outcome.transcript;
                     if (!fullText?.trim()) {
-                        // Matches the legacy contract below: an empty transcript is
-                        // "metadata only", not a failed run.
-                        return { ok: true };
+                        return { kind: 'missing', reason: 'no-captions', message: NO_CAPTIONS_MESSAGE };
                     }
                     logger.info('Transcript fetched successfully', 'Plugin', {
                         videoId,
@@ -824,7 +899,13 @@ export default class YoutubeClipperPlugin extends Plugin {
                         segments: segments.length,
                         truncated: truncated === true,
                     });
-                    return { ok: true, fullText, segments, truncated: truncated === true };
+                    return {
+                        kind: 'transcript',
+                        fullText,
+                        segments,
+                        truncated: truncated === true,
+                        source: outcome.transcript.source ?? (isAutoGenerated ? 'auto-captions' : 'captions'),
+                    };
                 }
 
                 const message = TRANSCRIPT_FAILURE_MESSAGES[outcome.reason];
@@ -841,14 +922,11 @@ export default class YoutubeClipperPlugin extends Plugin {
                     reason: outcome.reason,
                     detail: outcome.message,
                 });
-                new Notice(fullMessage);
-                // A video without captions can still produce a metadata-only note
-                // (and Gemini multimodal ingests it natively) — mirror the legacy
-                // path instead of failing the run.
-                if (outcome.reason === 'no-captions') {
-                    return { ok: true };
+                if (TRANSCRIBABLE_FAILURES.has(outcome.reason)) {
+                    return { kind: 'missing', reason: outcome.reason, message: fullMessage };
                 }
-                return { ok: false, error: fullMessage, reason: outcome.reason };
+                new Notice(fullMessage);
+                return { kind: 'failed', error: fullMessage };
             } catch (error) {
                 if (error instanceof ProcessingCancelled || signal?.aborted) throw new ProcessingCancelled();
                 logger.warn('Typed transcript fetch failed — falling back to legacy path', 'Plugin', {
@@ -860,7 +938,9 @@ export default class YoutubeClipperPlugin extends Plugin {
         // Legacy path: `{ fullText } | null` — no segments, no typed failures.
         if (signal?.aborted) throw new ProcessingCancelled();
         try {
-            if (!videoService.getTranscript) return { ok: true };
+            if (!videoService.getTranscript) {
+                return { kind: 'missing', reason: 'unknown', message: TRANSCRIPT_FETCH_FAILED_MESSAGE };
+            }
 
             const transcriptData = await videoService.getTranscript(videoId, language, signal);
             if (transcriptData?.fullText) {
@@ -868,19 +948,83 @@ export default class YoutubeClipperPlugin extends Plugin {
                     videoId,
                     transcriptLength: transcriptData.fullText.length,
                 });
-                return { ok: true, fullText: transcriptData.fullText };
+                return { kind: 'transcript', fullText: transcriptData.fullText };
             }
 
-            logger.warn('No transcript available — generating from metadata only', 'Plugin', { videoId });
-            new Notice(NO_CAPTIONS_MESSAGE);
-            return { ok: true };
+            logger.warn('No transcript available', 'Plugin', { videoId });
+            return { kind: 'missing', reason: 'no-captions', message: NO_CAPTIONS_MESSAGE };
         } catch (error) {
             if (error instanceof ProcessingCancelled || signal?.aborted) throw new ProcessingCancelled();
-            logger.warn('Could not fetch transcript, continuing without it', 'Plugin', {
+            logger.warn('Could not fetch transcript', 'Plugin', {
                 error: error instanceof Error ? error.message : String(error),
             });
-            new Notice('Could not fetch transcript. Note will be based on metadata only.');
-            return { ok: true };
+            return { kind: 'missing', reason: 'unknown', message: TRANSCRIPT_FETCH_FAILED_MESSAGE };
+        }
+    }
+
+    /**
+     * Turn the caption fetch into the transcript the note is built from. Missing
+     * captions are transcribed from the video's audio when that is enabled and
+     * possible. With still no transcript, the run stops (`requireTranscript`,
+     * the default) rather than have a model guess the video from its title and
+     * description; with it off, the old metadata-only note is written.
+     *
+     * Notices are raised here, once, with the whole story.
+     */
+    private async resolveTranscript(fetched: CaptionFetch, run: TranscriptRun): Promise<ResolvedTranscript> {
+        if (fetched.kind === 'transcript') return { ok: true, ...fetched };
+        if (fetched.kind === 'failed') return { ok: false, error: fetched.error };
+
+        const transcribed = await this.transcribeFromAudio(run);
+        if (transcribed.transcript) return transcribed.transcript;
+
+        if (this._settings.requireTranscript !== false) {
+            const error = `${fetched.message}\n${transcribed.why}\n${NO_NOTE_WITHOUT_TRANSCRIPT}`;
+            new Notice(error);
+            return { ok: false, error };
+        }
+
+        new Notice(`${fetched.message}\n${transcribed.why}`);
+        run.warnings.push(METADATA_ONLY_WARNING);
+        return { ok: true, kind: 'transcript' };
+    }
+
+    /**
+     * Transcribe the video from its audio, or explain why that did not happen
+     * (turned off, no provider able to, or the attempt failed).
+     */
+    private async transcribeFromAudio(
+        run: TranscriptRun,
+    ): Promise<{ transcript: ResolvedTranscript; why?: undefined } | { transcript?: undefined; why: string }> {
+        if (this._settings.transcribeWithoutCaptions === false) return { why: TRANSCRIPTION_DISABLED_HINT };
+        const transcriber = this.serviceContainer?.transcriptionService;
+        if (transcriber?.isAvailable() !== true) return { why: TRANSCRIPTION_UNAVAILABLE_HINT };
+
+        run.progress('transcript', 'No captions — Gemini is transcribing the audio (this can take a few minutes)…');
+        try {
+            const transcript = await transcriber.transcribe(run.videoId, {
+                signal: run.signal,
+                durationSeconds: run.videoData.duration,
+            });
+            run.warnings.push(
+                `🎙️ No captions — transcribed from the video's audio by ${transcript.transcribedBy ?? 'Gemini'}. ` +
+                    'Names and numbers may be misheard.',
+            );
+            if (transcript.truncated) run.warnings.push(TRANSCRIPTION_TRUNCATED_WARNING);
+            return {
+                transcript: {
+                    ok: true,
+                    kind: 'transcript',
+                    fullText: transcript.fullText,
+                    segments: transcript.segments,
+                    source: 'gemini',
+                },
+            };
+        } catch (error) {
+            if (run.signal.aborted) throw new ProcessingCancelled();
+            const message = errorMessage(error);
+            logger.warn('Transcribing the video failed', 'Plugin', { videoId: run.videoId, error: message });
+            return { why: `🎙️ Transcribing the audio failed too — ${message}` };
         }
     }
 

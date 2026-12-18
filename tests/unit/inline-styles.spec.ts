@@ -52,8 +52,10 @@ describe('no inline style writes in src/', () => {
 describe('styles.css carries every hook the code relies on', () => {
     it.each([
         '.ytc-controls-cell',
-        '.ytc-ai-toggle-btn.active',
-        '.ytc-ai-toggle-btn.active .ytc-ai-chevron',
+        '.ytc-instructions-toggle',
+        '.ytc-user-instructions-wrapper.is-visible',
+        '.ytc-process-btn:not(.is-visible)',
+        '.ytc-status-row',
         '.ytc-model-select.is-flashing',
         '.ytc-model-count-option',
         '.ytc-model-option',
@@ -66,6 +68,7 @@ describe('styles.css carries every hook the code relies on', () => {
         '.ytc-progress-stage[data-state="pending"]',
         '.ytc-progress-stage[data-state="active"]',
         '.ytc-progress-stage[data-state="done"]',
+        '.ytc-progress-stage[data-state="failed"]',
         '.ytc-batch-summary',
         '.ytc-batch-row',
         '.ytc-batch-row-index',

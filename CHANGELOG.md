@@ -10,6 +10,39 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Videos without captions are transcribed from their audio.** When a video has no captions,
+  or YouTube blocks or rate-limits the caption download (the "HTTP 429 Too Many Requests"
+  that also stops yt-dlp), Gemini now transcribes the video verbatim with `[MM:SS]`
+  timestamps, and the note is built from that transcript like any other. Google fetches the
+  video, so your network's YouTube throttling does not apply. Transcriptions are cached like
+  captions, a cut-off transcription is flagged, and the completion screen says the transcript
+  came from the audio. New setting _Transcribe videos without captions_ (on; needs a Gemini key).
+- **The video is not sent twice.** When Gemini made the transcript from the video, the
+  summary request goes as text only: attaching the video again would re-spend hundreds of
+  thousands of input tokens on the same audio, which right after a transcription tends to hit
+  the free tier's per-minute quota. The prompt's watch-the-video instructions are dropped
+  with it, so the model is not asked to describe what it cannot see.
+- **Notes record where their transcript came from:** `transcript_source: captions |
+auto-captions | gemini` in the frontmatter.
+
+### Changed
+
+- **A wider, simpler main window.** The modal is ~760px wide and fits on screen without
+  scrolling. Format, Provider and Model sit side by side and are always visible (the
+  "AI configuration" toggle and its panel are gone); instructions open from a small
+  "＋ Add instructions" link. The error is shown once, in a box that keeps its line breaks,
+  with the step that failed marked in red — no longer repeated in the title, the link's
+  status line and the progress text. Retry and Copy error are small inline buttons, and the
+  main button says "Create note". After a note is saved, "New" replaces it instead of
+  sitting next to it.
+- **No more notes guessed from the title and description.** A video with no usable transcript
+  used to produce a "metadata-only" note, in which the model could only invent what the video
+  said. The run now stops with one message that says why captions were missing, why
+  transcription did not help (no Gemini key, turned off, or its own error), and that no note
+  was written. New setting _Require a transcript_ (on); turn it off for the old behaviour.
+
 ### Fixed
 
 - **Long formats are no longer cut off by the 4,096-token default.** Every format used the

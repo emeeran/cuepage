@@ -31,6 +31,8 @@ export interface GeminiRequestBody {
         temperature: number;
         maxOutputTokens: number;
         candidateCount: number;
+        /** Frame resolution for video input. LOW cuts video tokens ~4x; the audio track is unaffected. */
+        mediaResolution?: 'MEDIA_RESOLUTION_LOW' | 'MEDIA_RESOLUTION_MEDIUM' | 'MEDIA_RESOLUTION_HIGH';
     };
     systemInstruction?: {
         parts: Array<{

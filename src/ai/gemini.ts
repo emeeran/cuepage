@@ -1,10 +1,16 @@
 import { API_ENDPOINTS, AI_MODELS, PROVIDER_MODEL_OPTIONS } from '../constants/index';
 import { BaseAIProvider } from './base';
 import { MESSAGES } from '../constants/index';
-import type { AIRequestOptions } from '../types';
+import type { AIRequestOptions, VideoTranscription } from '../types';
 import type { GeminiRequestBody, GeminiResponse } from '../types/api-responses';
 import type { ProviderModelEntry } from '../constants/index';
-import { describeHttpFailure, extractRemoteMessage, isInputTokenOverflow, type HttpErrorCopy } from './error-utils';
+import {
+    describeHttpFailure,
+    extractRemoteMessage,
+    isInputTokenOverflow,
+    TRANSCRIPTION_TIMEOUT_MS,
+    type HttpErrorCopy,
+} from './error-utils';
 
 /**
  * Google Gemini AI provider implementation
@@ -23,6 +29,32 @@ function hasMediaFileData(body: GeminiRequestBody): boolean {
  * normal budget.
  */
 const MEDIA_INGEST_TIMEOUT_MS = 150_000;
+
+/**
+ * Output ceiling for a transcription. Gemini Flash models allow 65,536 output
+ * tokens — roughly five hours of speech. A run that hits it is reported as truncated.
+ */
+const TRANSCRIPTION_MAX_OUTPUT_TOKENS = 65536;
+
+/** What the model is told to answer when nobody speaks in the video. */
+export const NO_SPEECH_MARKER = '[NO SPEECH]';
+
+/**
+ * The transcription instruction: verbatim and timestamped, never a summary. The
+ * result is source material the note is built from afterwards, so anything the
+ * model added here would end up presented as something the video said.
+ */
+const TRANSCRIPTION_PROMPT = [
+    'Transcribe the speech in this video verbatim, in the language it is spoken in.',
+    '',
+    'Rules:',
+    '- One line per sentence or short utterance. Start each line with the time it is spoken as [MM:SS], or [H:MM:SS] past one hour. Example: [01:23] And that is why it works.',
+    '- Timestamps must be the real times in the video, in increasing order.',
+    '- Write only what is said. Do not summarize, translate, correct, or explain, and add no headings or commentary.',
+    '- Write [inaudible] for words you cannot make out. Do not guess them.',
+    '- Ignore music and sound effects unless they are sung lyrics.',
+    `- If nobody speaks in the video, answer exactly ${NO_SPEECH_MARKER} and nothing else.`,
+].join('\n');
 
 /** Matches the timeout error `fetchGeneration` throws when that window expires. */
 const REQUEST_TIMEOUT_MESSAGE = /request timed out after \d+ms/;
@@ -167,7 +199,6 @@ export class GeminiProvider extends BaseAIProvider {
         };
     }
 
-    // eslint-disable-next-line max-lines-per-function
     protected createRequestBody(prompt: string, options?: AIRequestOptions): any {
         // Detect YouTube prompts by scanning for common markers instead of brittle literals
         const normalizedPrompt = prompt.toLowerCase();
@@ -181,16 +212,8 @@ export class GeminiProvider extends BaseAIProvider {
         // Enable multimodal analysis for YouTube videos only when the chosen Gemini model
         // is known to support audio/video input. We both attach the video as a `fileData`
         // part (so Gemini ingests the actual YouTube video) and add a system instruction.
-        if (isVideoAnalysis) {
-            const currentModelName = String(this.model ?? '').toLowerCase();
-            const modelSupportsAudioVideo =
-                (PROVIDER_MODEL_OPTIONS['Google Gemini'] ?? ([] as ProviderModelEntry[])).some(m => {
-                    const name = typeof m === 'string' ? m : (m?.name ?? '');
-                    return (
-                        String(name).toLowerCase() === currentModelName &&
-                        (typeof m === 'string' ? false : Boolean(m.supportsAudioVideo))
-                    );
-                }) || /^gemini-\d+(\.\d+)?-(flash|pro)/.test(currentModelName);
+        if (isVideoAnalysis && options?.attachVideo !== false) {
+            const modelSupportsAudioVideo = GeminiProvider.supportsVideoInput(this.model);
 
             const videoConfig: GeminiRequestBody & {
                 systemInstruction: { parts: Array<{ text: string }> };
@@ -237,6 +260,62 @@ export class GeminiProvider extends BaseAIProvider {
         }
 
         return baseConfig;
+    }
+
+    /**
+     * True when `model` can take a YouTube URL as a video part: curated with
+     * `supportsAudioVideo`, or a `gemini-N(.N)-flash|pro` id.
+     */
+    static supportsVideoInput(model: string | undefined): boolean {
+        const name = String(model ?? '').toLowerCase();
+        const curated = (PROVIDER_MODEL_OPTIONS['Google Gemini'] ?? ([] as ProviderModelEntry[])).some(
+            entry => entry.name.toLowerCase() === name && Boolean(entry.supportsAudioVideo),
+        );
+        return curated || /^gemini-\d+(\.\d+)?-(flash|pro)/.test(name);
+    }
+
+    /**
+     * Transcribe a public YouTube video from its audio. Google fetches the video
+     * from the URL itself, so YouTube's per-IP caption throttling does not apply.
+     * Frames go at low resolution because only the speech is wanted. Uses the
+     * configured model when it can take video, the default Gemini model otherwise.
+     */
+    async transcribeVideo(videoUrl: string, options?: AIRequestOptions): Promise<VideoTranscription> {
+        this.requireApiKey(MESSAGES.ERRORS.GEMINI_INVALID_KEY);
+        const model = GeminiProvider.supportsVideoInput(this.model) ? this.model : AI_MODELS.GEMINI;
+
+        const body: GeminiRequestBody = {
+            contents: [
+                {
+                    parts: [{ fileData: { fileUri: videoUrl, mimeType: 'video/mp4' } }, { text: TRANSCRIPTION_PROMPT }],
+                },
+            ],
+            generationConfig: {
+                temperature: 0,
+                maxOutputTokens: TRANSCRIPTION_MAX_OUTPUT_TOKENS,
+                candidateCount: 1,
+                mediaResolution: 'MEDIA_RESOLUTION_LOW',
+            },
+        };
+
+        const response = await this.fetchGeneration(
+            `${API_ENDPOINTS.GEMINI_BASE}/${model}:generateContent`,
+            this.generationRequest(body),
+            options,
+            TRANSCRIPTION_TIMEOUT_MS,
+        );
+        await this.handleAPIError(response);
+
+        const data = (await response.json()) as Partial<GeminiResponse>;
+        const finishReason = data.candidates?.[0]?.finishReason;
+        if (!data.candidates?.length) {
+            throw new Error(`${this.name}: no transcription came back for this video.`);
+        }
+        if (finishReason === 'SAFETY' || finishReason === 'RECITATION') {
+            throw new Error(`${this.name}: the transcription was blocked (${finishReason.toLowerCase()}).`);
+        }
+        const text = this.extractContent(data);
+        return { text, truncated: finishReason === 'MAX_TOKENS', model };
     }
 
     /**

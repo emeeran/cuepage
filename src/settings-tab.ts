@@ -579,6 +579,28 @@ export class YouTubeSettingsTab extends PluginSettingTab {
             );
 
         new Setting(content)
+            .setName('Transcribe videos without captions')
+            .setDesc(
+                'When captions are missing or YouTube blocks them, Gemini transcribes the video from its audio. Needs a Gemini API key; uses your Gemini quota.',
+            )
+            .addToggle(toggle =>
+                toggle.setValue(this.settings.transcribeWithoutCaptions ?? true).onChange(async value => {
+                    await this.updateSetting('transcribeWithoutCaptions', value);
+                }),
+            );
+
+        new Setting(content)
+            .setName('Require a transcript')
+            .setDesc(
+                'Stop instead of writing a note when no transcript can be had. Off: the note is generated from the title and description only, which is mostly guesswork.',
+            )
+            .addToggle(toggle =>
+                toggle.setValue(this.settings.requireTranscript ?? true).onChange(async value => {
+                    await this.updateSetting('requireTranscript', value);
+                }),
+            );
+
+        new Setting(content)
             .setName('Transcript language')
             .setDesc('Preferred caption language code (e.g. en, es, fr). Blank = auto.')
             .addText(text =>
