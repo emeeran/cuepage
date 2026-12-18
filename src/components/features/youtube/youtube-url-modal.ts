@@ -48,7 +48,7 @@ import { App, EventRef, Notice, requestUrl } from 'obsidian';
 
 const PROCESS_BUTTON_HTML = [
     '<span class="ytc-btn-icon">✨</span>',
-    `<span class="ytc-btn-label">${MESSAGES.MODALS.PROCESS}</span>`,
+    '<span class="ytc-btn-label">Create note</span>',
 ].join('');
 
 /** The parts of a YouTube oEmbed answer the preview renders. */
@@ -119,6 +119,8 @@ export class YouTubeUrlModal extends BaseModal {
     private retryButton?: HTMLButtonElement;
     private copyErrorButton?: HTMLButtonElement;
     private clearInstructionsButton?: HTMLButtonElement;
+    private instructionsToggle?: HTMLButtonElement;
+    private instructionsWrapper?: HTMLDivElement;
     private userInstructionsTextarea?: HTMLTextAreaElement;
     private userInstructions = '';
     private isProcessing = false;
@@ -347,11 +349,11 @@ export class YouTubeUrlModal extends BaseModal {
 
         this.urlInput = inputWrapper.createEl('input');
         this.urlInput.type = 'url';
-        this.urlInput.placeholder = 'Paste YouTube URL(s) here...';
+        this.urlInput.placeholder = 'Paste one or more YouTube links…';
         this.urlInput.setAttribute('aria-label', 'YouTube URL Input');
 
         this.pasteButton = inputWrapper.createEl('button', { cls: 'ytc-paste-btn-integrated' });
-        this.pasteButton.innerHTML = '📋 Paste';
+        this.pasteButton.textContent = '📋 Paste';
         this.pasteButton.setAttribute('aria-label', 'Paste URL from clipboard');
         this.pasteButton.title = 'Paste from clipboard';
 
@@ -360,199 +362,126 @@ export class YouTubeUrlModal extends BaseModal {
             void this.handleSmartPaste();
         });
 
-        this.urlCountHint = urlContainer.createDiv('ytc-url-count-hint');
-        this.urlCountHint.setAttribute('aria-live', 'polite');
-
-        this.validationMessage = urlContainer.createDiv('ytc-validation-message');
-        this.validationMessage.setAttribute('aria-live', 'polite');
-
         this.createVideoPreviewSection(urlContainer);
+
+        const statusRow = urlContainer.createDiv('ytc-status-row');
+        this.validationMessage = statusRow.createDiv('ytc-validation-message');
+        this.validationMessage.setAttribute('aria-live', 'polite');
+        this.urlCountHint = statusRow.createDiv('ytc-url-count-hint');
+        this.urlCountHint.setAttribute('aria-live', 'polite');
     }
 
     /**
-     * Create Settings Section (Format + Collapsible AI Config)
+     * One row of run options — Format, Provider, Model — always visible, then
+     * the optional instructions behind a small toggle.
      */
     private createSettingsSection(): void {
-        const container = this.contentEl.createDiv('ytc-settings-section');
+        const container = this.contentEl.createDiv('ytc-options');
+        const row = container.createDiv('ytc-controls-row');
 
-        // Controls Row (Output Format + AI Toggle)
-        const controlsRow = container.createDiv('ytc-controls-row');
-
-        // 1. Output Format (Left)
-        const formatWrapper = controlsRow.createDiv('ytc-controls-cell');
-
-        const formatLabel = formatWrapper.createEl('label');
-        formatLabel.textContent = 'OUTPUT FORMAT';
-        formatLabel.htmlFor = 'ytc-format-select';
-        formatLabel.addClass('ytc-field-label');
-
-        this.formatSelect = formatWrapper.createEl('select');
-        this.formatSelect.id = 'ytc-format-select';
-
+        this.formatSelect = this.createLabelledSelect(row, 'Format', 'ytc-format-select');
         FORMAT_ORDER.forEach(format => {
-            if (!this.formatSelect) return;
             const meta = FORMAT_META[format];
-            const optionEl = this.formatSelect.createEl('option');
+            const optionEl = this.formatSelect?.createEl('option');
+            if (!optionEl) return;
             optionEl.value = format;
             optionEl.textContent = meta.label;
             optionEl.title = meta.description;
         });
-
         this.formatSelect.value = this.format;
         this.formatSelect.addEventListener('change', () => {
             this.format = (this.formatSelect?.value as OutputFormat) ?? 'executive-summary';
             UserPreferencesService.setPreference('lastFormat', this.format);
         });
 
-        // 2. AI Config Toggle (Right)
-        const aiToggleWrapper = controlsRow.createDiv('ytc-controls-cell');
-
-        const aiLabel = aiToggleWrapper.createEl('label');
-        aiLabel.textContent = 'AI CONFIGURATION';
-        aiLabel.addClass('ytc-field-label');
-
-        const aiToggleBtn = aiToggleWrapper.createDiv('ytc-ai-toggle-btn');
-        aiToggleBtn.setAttribute('role', 'button');
-        aiToggleBtn.setAttribute('tabindex', '0');
-
-        const aiSummary = aiToggleBtn.createDiv('ytc-ai-summary');
-
-        const chevron = aiToggleBtn.createDiv('ytc-ai-chevron');
-        chevron.innerHTML =
-            '<svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1L5 5L9 1"/></svg>';
-
-        // Provider — always visible, below the controls row
-        const providerRow = container.createDiv('ytc-provider-row');
-
-        const providerLabel = providerRow.createEl('label');
-        providerLabel.textContent = 'AI PROVIDER';
-        providerLabel.htmlFor = 'ytc-provider-select';
-        providerLabel.addClass('ytc-field-label');
-
-        this.providerSelect = providerRow.createEl('select');
-        this.providerSelect.id = 'ytc-provider-select';
-
         // Real, configured provider list (the `providers` option) — a hardcoded
-        // list here used to omit Hugging Face entirely, so its only route to the
-        // user was an accidental fallback.
-        const providerLabels: Record<string, string> = {
-            'Google Gemini': 'Google Gemini (Recommended)',
-            Groq: 'Groq (Fastest)',
-            Ollama: 'Ollama (Local)',
-        };
+        // list here used to omit Hugging Face entirely.
+        this.providerSelect = this.createLabelledSelect(row, 'Provider', 'ytc-provider-select');
         const available = this.options.providers?.length
             ? this.options.providers
             : ['Google Gemini', 'OpenRouter', 'Groq', 'Ollama Cloud', 'Hugging Face', 'Ollama'];
-        const providerOptions = available.map(name => ({ value: name, text: providerLabels[name] ?? name }));
-
-        providerOptions.forEach(opt => {
-            if (!this.providerSelect) return;
-            const el = this.providerSelect.createEl('option');
-            el.value = opt.value;
-            el.textContent = opt.text;
+        available.forEach(name => {
+            const el = this.providerSelect?.createEl('option');
+            if (!el) return;
+            el.value = name;
+            el.textContent = name;
         });
         this.providerSelect.value = this.selectedProvider ?? 'Google Gemini';
-
-        // Collapsible content (model + instructions)
-        const aiContent = container.createDiv('ytc-ai-content');
-
-        let isExpanded = false;
-
-        const updateSummary = () => {
-            const provider = this.selectedProvider ?? 'Google Gemini';
-            const model = this.selectedModel ?? 'Default';
-            aiSummary.textContent = `${provider}`;
-            aiSummary.title = `${provider} • ${formatModelNameWithMultimodal(model)}`;
-        };
-
-        const toggleAI = () => {
-            isExpanded = !isExpanded;
-            aiContent.classList.toggle('is-visible', isExpanded);
-            // `.ytc-ai-toggle-btn.active` draws the accent border and flips the chevron.
-            aiToggleBtn.classList.toggle('active', isExpanded);
-        };
-
-        aiToggleBtn.addEventListener('click', toggleAI);
-        aiToggleBtn.addEventListener('keydown', e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                toggleAI();
-            }
+        this.providerSelect.addEventListener('change', () => {
+            this.selectedProvider = this.providerSelect?.value ?? 'Google Gemini';
+            void this.fetchModelsForCurrentProvider();
         });
 
-        // Model Selection (inside collapsible content)
-        const modelRow = aiContent.createDiv('ytc-model-row');
+        this.createModelCell(row);
+        this.createUserInstructionsSection(container);
+    }
 
-        const modelLabel = modelRow.createEl('label');
-        modelLabel.textContent = 'MODEL';
-        modelLabel.htmlFor = 'ytc-model-select';
-        modelLabel.addClass('ytc-field-label');
+    /** A labelled select in its own cell of the options row. */
+    private createLabelledSelect(row: HTMLElement, label: string, id: string): HTMLSelectElement {
+        const cell = row.createDiv('ytc-controls-cell');
+        const labelEl = cell.createEl('label', { cls: 'ytc-field-label', text: label });
+        labelEl.htmlFor = id;
+        const select = cell.createEl('select');
+        select.id = id;
+        return select;
+    }
 
-        const modelInputGroup = modelRow.createDiv('ytc-model-input-group');
+    /** Model select with its refresh and save-as-default buttons. */
+    private createModelCell(row: HTMLElement): void {
+        const cell = row.createDiv('ytc-controls-cell ytc-model-cell');
+        const label = cell.createEl('label', { cls: 'ytc-field-label', text: 'Model' });
+        label.htmlFor = 'ytc-model-select';
 
-        this.modelSelect = modelInputGroup.createEl('select');
+        const group = cell.createDiv('ytc-model-input-group');
+        this.modelSelect = group.createEl('select', { cls: 'ytc-model-select' });
         this.modelSelect.id = 'ytc-model-select';
-        this.modelSelect.addClass('ytc-model-select');
+        this.modelSelect.addEventListener('change', () => {
+            this.selectedModel = this.modelSelect?.value;
+        });
 
-        const refreshBtn = modelInputGroup.createEl('button', { cls: 'ytc-icon-btn' });
-        refreshBtn.innerHTML = '🔄';
-        refreshBtn.title = 'Refresh Models';
+        const refreshBtn = group.createEl('button', { cls: 'ytc-icon-btn', text: '↻' });
+        refreshBtn.type = 'button';
+        refreshBtn.title = 'Refresh the model list';
         refreshBtn.setAttribute('aria-label', 'Refresh Models');
-        refreshBtn.onclick = async e => {
+        refreshBtn.addEventListener('click', async e => {
             e.stopPropagation();
-            refreshBtn.innerHTML = '⏳';
+            refreshBtn.textContent = '⏳';
             await this.fetchModelsForCurrentProvider();
-            refreshBtn.innerHTML = '🔄';
-            updateSummary();
-        };
+            refreshBtn.textContent = '↻';
+        });
 
-        const starBtn = modelInputGroup.createEl('button', { cls: 'ytc-icon-btn' });
-        starBtn.innerHTML = '⭐';
-        starBtn.title = 'Save as Default Preference';
+        const starBtn = group.createEl('button', { cls: 'ytc-icon-btn', text: '☆' });
+        starBtn.type = 'button';
+        starBtn.title = 'Use this model by default';
         starBtn.setAttribute('aria-label', 'Save as Default Preference');
-        starBtn.onclick = e => {
+        starBtn.addEventListener('click', e => {
             e.stopPropagation();
             if (this.selectedModel) {
                 UserPreferencesService.setPreference('preferredModel', this.selectedModel);
                 new Notice('⭐ Model saved as default!');
             }
-        };
-
-        this.providerSelect.addEventListener('change', async () => {
-            this.selectedProvider = this.providerSelect?.value ?? 'Google Gemini';
-            await this.fetchModelsForCurrentProvider();
-            updateSummary();
         });
-
-        this.modelSelect.addEventListener('change', () => {
-            this.selectedModel = this.modelSelect?.value;
-            updateSummary();
-        });
-
-        updateSummary();
-
-        const originalUpdateDropdown = this.updateModelDropdown.bind(this);
-        this.updateModelDropdown = options => {
-            originalUpdateDropdown(options);
-            updateSummary();
-        };
-
-        this.createUserInstructionsSection(aiContent);
     }
 
     /**
      * User instructions survive across runs (so a retry or a follow-up video
      * keeps the same direction); they are only cleared explicitly, or when the
-     * user starts over with a fresh video ("New").
+     * user starts over with a fresh video ("New"). Hidden behind a toggle until
+     * wanted, and shown whenever they hold text.
      */
-    private createUserInstructionsSection(aiContent: HTMLElement): void {
-        const wrapper = aiContent.createDiv('ytc-user-instructions-wrapper');
+    private createUserInstructionsSection(parent: HTMLElement): void {
+        this.instructionsToggle = parent.createEl('button', { cls: 'ytc-instructions-toggle' });
+        this.instructionsToggle.type = 'button';
+        this.instructionsToggle.addEventListener('click', () => {
+            this.setInstructionsOpen(!this.instructionsWrapper?.classList.contains('is-visible'));
+            if (this.instructionsWrapper?.classList.contains('is-visible')) this.userInstructionsTextarea?.focus();
+        });
 
-        const headerRow = wrapper.createDiv('ytc-user-instructions-header');
+        this.instructionsWrapper = parent.createDiv('ytc-user-instructions-wrapper');
+        const headerRow = this.instructionsWrapper.createDiv('ytc-user-instructions-header');
 
-        const label = headerRow.createEl('label');
-        label.textContent = 'USER INSTRUCTIONS (optional)';
-        label.addClass('ytc-field-label');
+        const label = headerRow.createEl('label', { cls: 'ytc-field-label', text: 'Instructions for the AI' });
+        label.htmlFor = 'ytc-user-instructions';
 
         this.clearInstructionsButton = headerRow.createEl('button', { cls: 'ytc-clear-instructions-btn' });
         this.clearInstructionsButton.type = 'button';
@@ -561,18 +490,28 @@ export class YouTubeUrlModal extends BaseModal {
         this.clearInstructionsButton.setAttribute('aria-label', 'Clear user instructions');
         this.clearInstructionsButton.addEventListener('click', () => this.clearUserInstructions());
 
-        this.userInstructionsTextarea = wrapper.createEl('textarea', {
+        this.userInstructionsTextarea = this.instructionsWrapper.createEl('textarea', {
             cls: 'ytc-user-instructions-textarea',
         });
-        this.userInstructionsTextarea.placeholder =
-            "E.g., 'Focus on specific aspects...', 'Include code examples', 'Highlight the debate about...'";
+        this.userInstructionsTextarea.id = 'ytc-user-instructions';
+        this.userInstructionsTextarea.placeholder = "E.g. 'Focus on the code examples', 'Highlight the debate about…'";
         this.userInstructionsTextarea.rows = 2;
         this.userInstructionsTextarea.setAttribute('aria-label', 'User Instructions');
         this.userInstructionsTextarea.addEventListener('input', () => {
             this.userInstructions = this.userInstructionsTextarea?.value ?? '';
             this.updateClearInstructionsVisibility();
         });
+        this.setInstructionsOpen(false);
         this.updateClearInstructionsVisibility();
+    }
+
+    private setInstructionsOpen(open: boolean): void {
+        const show = open || this.userInstructions.trim().length > 0;
+        this.instructionsWrapper?.classList.toggle('is-visible', show);
+        if (this.instructionsToggle) {
+            this.instructionsToggle.textContent = show ? '− Hide instructions' : '＋ Add instructions';
+            this.instructionsToggle.setAttribute('aria-expanded', String(show));
+        }
     }
 
     private clearUserInstructions(): void {
@@ -606,8 +545,6 @@ export class YouTubeUrlModal extends BaseModal {
 
         this.videoChannelEl = metaRow.createSpan();
         this.videoDurationEl = metaRow.createSpan();
-
-        this.videoPreviewContainer.createDiv('ytc-provider-status');
     }
 
     /**
@@ -707,7 +644,7 @@ export class YouTubeUrlModal extends BaseModal {
             this.videoTitleEl.textContent = data.title ?? 'Unknown Title';
         }
         if (this.videoChannelEl) {
-            this.videoChannelEl.textContent = `📺 ${data.author_name ?? 'Unknown Channel'}`;
+            this.videoChannelEl.textContent = data.author_name ?? '';
         }
         if (this.videoDurationEl) {
             this.videoDurationEl.textContent = '';
@@ -718,7 +655,7 @@ export class YouTubeUrlModal extends BaseModal {
     private renderPreviewFallback(videoId: string): void {
         this.previewRenderedVideoId = videoId;
         if (this.videoTitleEl) {
-            this.videoTitleEl.textContent = 'Video Preview';
+            this.videoTitleEl.textContent = 'YouTube video';
         }
     }
 
@@ -837,7 +774,7 @@ export class YouTubeUrlModal extends BaseModal {
     }
 
     /** `.ytc-progress-stage[data-state=…]` in styles.css renders each state. */
-    private setStepState(el: HTMLElement, state: 'pending' | 'active' | 'done'): void {
+    private setStepState(el: HTMLElement, state: 'pending' | 'active' | 'done' | 'failed'): void {
         el.setAttribute('data-state', state);
     }
 
@@ -884,7 +821,7 @@ export class YouTubeUrlModal extends BaseModal {
         this.secondaryActionsRow = container.createDiv('ytc-secondary-actions');
 
         this.copyPathButton = this.secondaryActionsRow.createEl('button', {
-            cls: 'ytc-action-btn ytc-secondary-btn ytc-icon-only-btn',
+            cls: 'ytc-action-btn ytc-secondary-btn',
         });
         this.copyPathButton.innerHTML =
             '<span class="ytc-btn-icon">📋</span><span class="ytc-btn-label">Copy Path</span>';
@@ -892,14 +829,14 @@ export class YouTubeUrlModal extends BaseModal {
         this.copyPathButton.addEventListener('click', () => this.handleCopyPath());
 
         this.openButton = this.secondaryActionsRow.createEl('button', {
-            cls: 'ytc-action-btn ytc-secondary-btn ytc-icon-only-btn',
+            cls: 'ytc-action-btn ytc-secondary-btn',
         });
         this.openButton.innerHTML = '<span class="ytc-btn-icon">📄</span><span class="ytc-btn-label">Open</span>';
         this.openButton.title = 'Open';
         this.openButton.addEventListener('click', () => this.handleOpenFile());
 
         const processAnotherBtn = this.secondaryActionsRow.createEl('button', {
-            cls: 'ytc-action-btn ytc-primary-btn ytc-icon-only-btn',
+            cls: 'ytc-action-btn ytc-primary-btn',
         });
         processAnotherBtn.innerHTML = '<span class="ytc-btn-icon">🔄</span><span class="ytc-btn-label">New</span>';
         processAnotherBtn.title = 'Process New';
@@ -907,9 +844,10 @@ export class YouTubeUrlModal extends BaseModal {
             this.showInputState();
         });
 
-        this.processButton = container.createEl('button', { cls: 'ytc-action-btn ytc-primary-btn ytc-icon-only-btn' });
+        this.processButton = container.createEl('button', { cls: 'ytc-action-btn ytc-primary-btn' });
         this.processButton.innerHTML = PROCESS_BUTTON_HTML;
         this.processButton.addClass('ytc-process-btn');
+        this.processButton.addClass('is-visible');
         this.processButton.title = MESSAGES.MODALS.PROCESS;
         this.processButton.addEventListener('click', () => this.handleProcess());
 
@@ -1461,8 +1399,16 @@ export class YouTubeUrlModal extends BaseModal {
             this.headerEl.textContent = '❌ Processing Failed';
         }
 
+        // The error is shown once, in the result box — not echoed in the status line.
+        // The step that was running is where it stopped.
+        this.stageEls
+            .filter(el => el.getAttribute('data-state') === 'active')
+            .forEach(el => this.setStepState(el, 'failed'));
+        if (this.progressText) {
+            this.progressText.textContent = `${this.runPrefix}Stopped`;
+        }
+        this.setValidationMessage('', 'info');
         this.renderErrorDetails();
-        this.setValidationMessage(error.message, 'error');
     }
 
     private renderErrorDetails(): void {
@@ -1481,7 +1427,7 @@ export class YouTubeUrlModal extends BaseModal {
             this.createDetailLine(this.resultContainer, `✅ 0 of ${this.results.length} finished before this failure.`);
         }
 
-        const message = this.createDetailLine(this.resultContainer, `❌ ${this.lastErrorMessage}`);
+        const message = this.createDetailLine(this.resultContainer, this.lastErrorMessage);
         message.addClass('is-error');
 
         const actions = this.resultContainer.createDiv('ytc-error-actions');
@@ -1545,6 +1491,7 @@ export class YouTubeUrlModal extends BaseModal {
             this.userInstructionsTextarea.value = submission.instructions;
         }
         this.updateClearInstructionsVisibility();
+        this.setInstructionsOpen(false);
         if (submission.model && this.modelSelect) {
             this.modelSelect.value = submission.model;
             this.selectedModel = submission.model;

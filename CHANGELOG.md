@@ -29,6 +29,14 @@ auto-captions | gemini` in the frontmatter.
 
 ### Changed
 
+- **A wider, simpler main window.** The modal is ~760px wide and fits on screen without
+  scrolling. Format, Provider and Model sit side by side and are always visible (the
+  "AI configuration" toggle and its panel are gone); instructions open from a small
+  "＋ Add instructions" link. The error is shown once, in a box that keeps its line breaks,
+  with the step that failed marked in red — no longer repeated in the title, the link's
+  status line and the progress text. Retry and Copy error are small inline buttons, and the
+  main button says "Create note". After a note is saved, "New" replaces it instead of
+  sitting next to it.
 - **No more notes guessed from the title and description.** A video with no usable transcript
   used to produce a "metadata-only" note, in which the model could only invent what the video
   said. The run now stops with one message that says why captions were missing, why
