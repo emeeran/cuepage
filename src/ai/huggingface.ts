@@ -121,6 +121,7 @@ export class HuggingFaceProvider extends BaseAIProvider {
             await this.handleAPIError(response);
 
             const data = await response.json();
+            this.reportFinishReason(this.openAIFinishReason(data), options);
             return this.extractContent(data);
         } catch (error) {
             if (error instanceof Error) {

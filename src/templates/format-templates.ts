@@ -182,7 +182,7 @@ graph LR
 **Code & Repos**: [GitHub repos, gists, or files referenced]
 **Further Learning**: [Advanced topics, next steps suggested]
 
-[CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation (and any section the video doesn't support) entirely if it is analysis-only. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you". No timestamps.`,
+[CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation entirely if the video is analysis-only; Prerequisites and Pitfalls & Debugging too when the video has nothing for them. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you". No timestamps.`,
 
     // ─────────────────────────────────────────────────────────────────────────────
     // 3C ACCELERATED LEARNING — Compress → Connect → Compound

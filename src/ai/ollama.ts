@@ -112,6 +112,7 @@ export class OllamaProvider extends BaseAIProvider {
             if (!this.validateResponse(data, ['response'])) {
                 throw new Error('Invalid response format from Ollama API');
             }
+            this.reportFinishReason(data.done_reason, options);
             return this.extractContent(data);
         } catch (error) {
             throw this.asNetworkError(error, options);

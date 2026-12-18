@@ -38,7 +38,9 @@ export class GroqProvider extends BaseAIProvider {
             throw new Error('Invalid response format from Groq API');
         }
 
-        return this.extractContent(data as unknown as Record<string, unknown>);
+        const json = data as unknown as Record<string, unknown>;
+        this.reportFinishReason(this.openAIFinishReason(json), options);
+        return this.extractContent(json);
     }
 
     protected createHeaders(): Record<string, string> {

@@ -122,6 +122,8 @@ export class GeminiProvider extends BaseAIProvider {
                 throw new Error('Invalid response format from Gemini API');
             }
 
+            this.reportFinishReason(data.candidates[0]?.finishReason, options);
+
             return this.extractContent(data as unknown as Record<string, unknown>);
         } catch (error) {
             if (error instanceof Error) {
@@ -197,16 +199,15 @@ export class GeminiProvider extends BaseAIProvider {
                 systemInstruction: {
                     parts: [
                         {
+                            // Says what the attached video adds, and nothing about
+                            // length or shape: the format's prompt owns those, and a
+                            // "be comprehensive" here fought Quick Notes' word limit.
                             text:
-                                'You are an expert video content analyzer. ' +
-                                'Provide comprehensive, multimodal analysis using:\n' +
-                                '• AUDIO STREAM: transcribe spoken content, identify speakers, ' +
-                                'capture tone/emphasis/emotion\n' +
-                                '• VIDEO STREAM: analyze visual elements, text overlays, diagrams, ' +
-                                'slides, gestures, scene changes, demonstrations\n' +
-                                '• INTEGRATED INSIGHTS: synthesize audio and visual data\n\n' +
-                                'Prioritize accuracy in transcription, extract key concepts shown ' +
-                                'visually, and note timing relationships between audio and visuals.',
+                                'The YouTube video is attached: you can watch and hear it. Use what it shows and ' +
+                                'says as source material alongside the transcript — on-screen text, slides, code, ' +
+                                'diagrams, demonstrations, and who is speaking. Use it to correct transcript errors ' +
+                                'in names and technical terms. The instructions in the prompt decide the structure ' +
+                                'and length of your answer.',
                         },
                     ],
                 },
@@ -248,9 +249,18 @@ export class GeminiProvider extends BaseAIProvider {
         return match?.[0] ?? null;
     }
 
+    /**
+     * The reply text. A long reply can arrive split over several parts, so every
+     * text part is joined; `thought` parts (a thinking model's reasoning, only
+     * present when requested) are not part of the note.
+     */
     protected extractContent(response: Record<string, unknown>): string {
-        const content = (response.candidates as GeminiResponse['candidates'])[0]?.content?.parts[0]?.text;
-        return content ? content.trim() : '';
+        const parts = (response.candidates as GeminiResponse['candidates'])[0]?.content?.parts ?? [];
+        return (parts as Array<{ text?: unknown; thought?: unknown }>)
+            .filter(part => typeof part.text === 'string' && part.thought !== true)
+            .map(part => part.text as string)
+            .join('')
+            .trim();
     }
 
     /** Live-fetch available model ids from Gemini's list endpoint. */

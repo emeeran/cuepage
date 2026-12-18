@@ -358,6 +358,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
 
         this.createSlider(content, {
             label: 'Max Tokens',
+            desc: 'Longest reply the AI may write. Article, Technical Analysis, 3C, Atom Notes and Full Transcript raise this automatically when they need more.',
             min: 512,
             max: 8192,
             step: 256,
@@ -663,6 +664,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         container: HTMLElement,
         opts: {
             label: string;
+            desc?: string;
             min: number;
             max: number;
             step: number;
@@ -672,7 +674,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
     ): void {
         new Setting(container)
             .setName(opts.label)
-            .setDesc('')
+            .setDesc(opts.desc ?? '')
             .addSlider(slider =>
                 slider
                     .setLimits(opts.min, opts.max, opts.step)

@@ -178,7 +178,10 @@ describe('GeminiProvider', () => {
             systemInstruction?: { parts: Array<{ text: string }> };
         };
 
-        expect(body.systemInstruction?.parts[0]?.text).toContain('expert video content analyzer');
+        const instruction = body.systemInstruction?.parts[0]?.text ?? '';
+        expect(instruction).toContain('The YouTube video is attached');
+        // Length and shape belong to the format's prompt, not the system instruction.
+        expect(instruction).not.toMatch(/comprehensive|transcribe/i);
         const fileData = body.contents[0]?.parts.find(part => part.fileData)?.fileData;
         expect(fileData).toEqual({ fileUri: videoUrl, mimeType: 'video/mp4' });
     });
@@ -829,5 +832,66 @@ describe('model catalog', () => {
             const names = entries.map(m => m.name);
             expect(new Set(names).size).toBe(names.length);
         }
+    });
+});
+
+describe('output cut off at the token limit', () => {
+    afterEach(() => {
+        jest.restoreAllMocks();
+        delete (global as { fetch?: unknown }).fetch;
+    });
+
+    const openAI = (finish_reason: string) => ({ choices: [{ message: { content: 'partial' }, finish_reason }] });
+    const gemini = (finishReason: string) => ({
+        candidates: [{ content: { parts: [{ text: 'partial' }] }, finishReason }],
+    });
+
+    it.each([
+        ['Gemini', () => new GeminiProvider(KEY), gemini('MAX_TOKENS'), gemini('STOP')],
+        ['Groq', () => new GroqProvider(KEY), openAI('length'), openAI('stop')],
+        ['OpenRouter', () => new OpenRouterProvider(KEY), openAI('length'), openAI('stop')],
+        ['Hugging Face', () => new HuggingFaceProvider(KEY), openAI('length'), openAI('stop')],
+        [
+            'Ollama',
+            () => new OllamaProvider(),
+            { response: 'partial', done_reason: 'length' },
+            { response: 'partial', done_reason: 'stop' },
+        ],
+    ])('%s reports a cut-off reply, and only that', async (_name, make, truncated, complete) => {
+        const onOutputTruncated = jest.fn();
+        stubFetch(() => jsonResponse(200, truncated));
+        await expect(make().process(PLAIN_PROMPT, { onOutputTruncated })).resolves.toBe('partial');
+        expect(onOutputTruncated).toHaveBeenCalledTimes(1);
+
+        stubFetch(() => jsonResponse(200, complete));
+        await make().process(PLAIN_PROMPT, { onOutputTruncated });
+        expect(onOutputTruncated).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('Gemini reply parts', () => {
+    afterEach(() => {
+        jest.restoreAllMocks();
+        delete (global as { fetch?: unknown }).fetch;
+    });
+
+    it('joins every text part and drops thought parts', async () => {
+        stubFetch(() =>
+            jsonResponse(200, {
+                candidates: [
+                    {
+                        content: {
+                            parts: [
+                                { text: 'reasoning…', thought: true },
+                                { text: '## Part one\n' },
+                                { text: '## Part two' },
+                            ],
+                        },
+                    },
+                ],
+            }),
+        );
+
+        await expect(new GeminiProvider(KEY).process(PLAIN_PROMPT)).resolves.toBe('## Part one\n## Part two');
     });
 });

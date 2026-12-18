@@ -266,6 +266,22 @@ export abstract class BaseAIProvider implements AIProvider {
     }
 
     /**
+     * Report a reply that stopped at the output-token limit. `reason` is the
+     * provider's own stop reason; only the "ran out of tokens" values count.
+     */
+    protected reportFinishReason(reason: unknown, options?: AIRequestOptions): void {
+        if (typeof reason === 'string' && /^(length|max_tokens)$/i.test(reason)) {
+            options?.onOutputTruncated?.();
+        }
+    }
+
+    /** `choices[0].finish_reason` of an OpenAI-compatible response. */
+    protected openAIFinishReason(response: JsonObject): unknown {
+        const choices = response.choices as Array<{ finish_reason?: unknown }> | undefined;
+        return choices?.[0]?.finish_reason;
+    }
+
+    /**
      * Extract `choices[0].message.content` from an OpenAI-compatible response.
      * Default for providers whose API speaks that shape; providers with a
      * different response shape (Gemini, Ollama) or stricter semantics

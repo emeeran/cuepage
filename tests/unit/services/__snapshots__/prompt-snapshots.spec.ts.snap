@@ -94,7 +94,8 @@ Review at: 1 day → 3 days → 7 days → 21 days
 **OUTPUT FORMAT RULES:**
 - Output Obsidian-flavored Markdown only: no preambles ("Sure, here is…"), no sign-off, and never wrap the response in code fences.
 - When a structure skeleton is given, follow it exactly: replace every [bracketed placeholder] with real content and delete leftover instruction lines.
-- Ground every claim in the video content below. If the video doesn't cover what a section needs, write "Not covered in the video." — never invent facts, names, numbers, versions, or quotes.
+- Ground every claim in the video content below — never invent facts, names, numbers, versions, or quotes.
+- Leave out what the video gives you nothing for — table rows, bullets, sub-parts, and any section the format says to omit — rather than padding it. Only a required ## section the video doesn't cover at all keeps its heading, with the single line "Not covered in the video."
 - Do not number, label, or annotate transcript lines; numbered lists are for genuinely ordered content only.
 - No YAML frontmatter, no video embed markup, and no "Source" section — the plugin adds those automatically.
 - If the transcript ends with "[transcript truncated]", analyze only what is present; do not invent an ending.
@@ -230,7 +231,8 @@ By [Speaker Names] · [Channel Name] · [Runtime] · Published [Date]
 **OUTPUT FORMAT RULES:**
 - Output Obsidian-flavored Markdown only: no preambles ("Sure, here is…"), no sign-off, and never wrap the response in code fences.
 - When a structure skeleton is given, follow it exactly: replace every [bracketed placeholder] with real content and delete leftover instruction lines.
-- Ground every claim in the video content below. If the video doesn't cover what a section needs, write "Not covered in the video." — never invent facts, names, numbers, versions, or quotes.
+- Ground every claim in the video content below — never invent facts, names, numbers, versions, or quotes.
+- Leave out what the video gives you nothing for — table rows, bullets, sub-parts, and any section the format says to omit — rather than padding it. Only a required ## section the video doesn't cover at all keeps its heading, with the single line "Not covered in the video."
 - Do not number, label, or annotate transcript lines; numbered lists are for genuinely ordered content only.
 - No YAML frontmatter, no video embed markup, and no "Source" section — the plugin adds those automatically.
 - If the transcript ends with "[transcript truncated]", analyze only what is present; do not invent an ending.
@@ -370,7 +372,8 @@ graph LR
 **OUTPUT FORMAT RULES:**
 - Output Obsidian-flavored Markdown only: no preambles ("Sure, here is…"), no sign-off, and never wrap the response in code fences.
 - When a structure skeleton is given, follow it exactly: replace every [bracketed placeholder] with real content and delete leftover instruction lines.
-- Ground every claim in the video content below. If the video doesn't cover what a section needs, write "Not covered in the video." — never invent facts, names, numbers, versions, or quotes.
+- Ground every claim in the video content below — never invent facts, names, numbers, versions, or quotes.
+- Leave out what the video gives you nothing for — table rows, bullets, sub-parts, and any section the format says to omit — rather than padding it. Only a required ## section the video doesn't cover at all keeps its heading, with the single line "Not covered in the video."
 - Do not number, label, or annotate transcript lines; numbered lists are for genuinely ordered content only.
 - No YAML frontmatter, no video embed markup, and no "Source" section — the plugin adds those automatically.
 - If the transcript ends with "[transcript truncated]", analyze only what is present; do not invent an ending.
@@ -481,7 +484,8 @@ Reorganize the COMPLETE transcript into topic sections using ### headers. Every 
 **OUTPUT FORMAT RULES:**
 - Output Obsidian-flavored Markdown only: no preambles ("Sure, here is…"), no sign-off, and never wrap the response in code fences.
 - When a structure skeleton is given, follow it exactly: replace every [bracketed placeholder] with real content and delete leftover instruction lines.
-- Ground every claim in the video content below. If the video doesn't cover what a section needs, write "Not covered in the video." — never invent facts, names, numbers, versions, or quotes.
+- Ground every claim in the video content below — never invent facts, names, numbers, versions, or quotes.
+- Leave out what the video gives you nothing for — table rows, bullets, sub-parts, and any section the format says to omit — rather than padding it. Only a required ## section the video doesn't cover at all keeps its heading, with the single line "Not covered in the video."
 - Do not number, label, or annotate transcript lines; numbered lists are for genuinely ordered content only.
 - No YAML frontmatter, no video embed markup, and no "Source" section — the plugin adds those automatically.
 - If the transcript ends with "[transcript truncated]", analyze only what is present; do not invent an ending.
@@ -586,7 +590,8 @@ exports[`assembled prompt snapshots executive-summary base prompt (multimodal pr
 **OUTPUT FORMAT RULES:**
 - Output Obsidian-flavored Markdown only: no preambles ("Sure, here is…"), no sign-off, and never wrap the response in code fences.
 - When a structure skeleton is given, follow it exactly: replace every [bracketed placeholder] with real content and delete leftover instruction lines.
-- Ground every claim in the video content below. If the video doesn't cover what a section needs, write "Not covered in the video." — never invent facts, names, numbers, versions, or quotes.
+- Ground every claim in the video content below — never invent facts, names, numbers, versions, or quotes.
+- Leave out what the video gives you nothing for — table rows, bullets, sub-parts, and any section the format says to omit — rather than padding it. Only a required ## section the video doesn't cover at all keeps its heading, with the single line "Not covered in the video."
 - Do not number, label, or annotate transcript lines; numbered lists are for genuinely ordered content only.
 - No YAML frontmatter, no video embed markup, and no "Source" section — the plugin adds those automatically.
 - If the transcript ends with "[transcript truncated]", analyze only what is present; do not invent an ending.
@@ -678,7 +683,8 @@ exports[`assembled prompt snapshots quick-notes base prompt (multimodal provider
 **OUTPUT FORMAT RULES:**
 - Output Obsidian-flavored Markdown only: no preambles ("Sure, here is…"), no sign-off, and never wrap the response in code fences.
 - When a structure skeleton is given, follow it exactly: replace every [bracketed placeholder] with real content and delete leftover instruction lines.
-- Ground every claim in the video content below. If the video doesn't cover what a section needs, write "Not covered in the video." — never invent facts, names, numbers, versions, or quotes.
+- Ground every claim in the video content below — never invent facts, names, numbers, versions, or quotes.
+- Leave out what the video gives you nothing for — table rows, bullets, sub-parts, and any section the format says to omit — rather than padding it. Only a required ## section the video doesn't cover at all keeps its heading, with the single line "Not covered in the video."
 - Do not number, label, or annotate transcript lines; numbered lists are for genuinely ordered content only.
 - No YAML frontmatter, no video embed markup, and no "Source" section — the plugin adds those automatically.
 - If the transcript ends with "[transcript truncated]", analyze only what is present; do not invent an ending.
@@ -752,7 +758,8 @@ exports[`assembled prompt snapshots settings that apply to every format (shown o
 **OUTPUT FORMAT RULES:**
 - Output Obsidian-flavored Markdown only: no preambles ("Sure, here is…"), no sign-off, and never wrap the response in code fences.
 - When a structure skeleton is given, follow it exactly: replace every [bracketed placeholder] with real content and delete leftover instruction lines.
-- Ground every claim in the video content below. If the video doesn't cover what a section needs, write "Not covered in the video." — never invent facts, names, numbers, versions, or quotes.
+- Ground every claim in the video content below — never invent facts, names, numbers, versions, or quotes.
+- Leave out what the video gives you nothing for — table rows, bullets, sub-parts, and any section the format says to omit — rather than padding it. Only a required ## section the video doesn't cover at all keeps its heading, with the single line "Not covered in the video."
 - Do not number, label, or annotate transcript lines; numbered lists are for genuinely ordered content only.
 - No YAML frontmatter, no video embed markup, and no "Source" section — the plugin adds those automatically.
 - If the transcript ends with "[transcript truncated]", analyze only what is present; do not invent an ending.
@@ -897,12 +904,13 @@ graph LR
 **Code & Repos**: [GitHub repos, gists, or files referenced]
 **Further Learning**: [Advanced topics, next steps suggested]
 
-[CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation (and any section the video doesn't support) entirely if it is analysis-only. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you". No timestamps.
+[CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation entirely if the video is analysis-only; Prerequisites and Pitfalls & Debugging too when the video has nothing for them. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you". No timestamps.
 
 **OUTPUT FORMAT RULES:**
 - Output Obsidian-flavored Markdown only: no preambles ("Sure, here is…"), no sign-off, and never wrap the response in code fences.
 - When a structure skeleton is given, follow it exactly: replace every [bracketed placeholder] with real content and delete leftover instruction lines.
-- Ground every claim in the video content below. If the video doesn't cover what a section needs, write "Not covered in the video." — never invent facts, names, numbers, versions, or quotes.
+- Ground every claim in the video content below — never invent facts, names, numbers, versions, or quotes.
+- Leave out what the video gives you nothing for — table rows, bullets, sub-parts, and any section the format says to omit — rather than padding it. Only a required ## section the video doesn't cover at all keeps its heading, with the single line "Not covered in the video."
 - Do not number, label, or annotate transcript lines; numbered lists are for genuinely ordered content only.
 - No YAML frontmatter, no video embed markup, and no "Source" section — the plugin adds those automatically.
 - If the transcript ends with "[transcript truncated]", analyze only what is present; do not invent an ending.
@@ -940,9 +948,9 @@ Welcome back to Homelab Notes. I'm Sam, and today I'm talking to Dana Ortiz, who
 exports[`assembled prompt snapshots technical-analysis for a text-only provider 1`] = `""`;
 
 exports[`assembled prompt snapshots technical-analysis for a text-only provider with timestamp links 1`] = `
-"- [CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation (and any section the video doesn't support) entirely if it is analysis-only. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you". No timestamps.
+"- [CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation entirely if the video is analysis-only; Prerequisites and Pitfalls & Debugging too when the video has nothing for them. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you". No timestamps.
 - Welcome back to Homelab Notes. I'm Sam, and today I'm talking to Dana Ortiz, who runs infrastructure at a small credit union and, more importantly for us, runs a three-node home lab that she has actually restored from backup. Twice. Before we start, this episode is sponsored by NimbusVPS. Use code HOMELAB for twenty percent off your first month. Dana, you said on Mastodon that most home-lab backups aren't backups. What did you mean?
-+ [CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation (and any section the video doesn't support) entirely if it is analysis-only. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you".
++ [CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation entirely if the video is analysis-only; Prerequisites and Pitfalls & Debugging too when the video has nothing for them. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you".
 + **TIMESTAMP LINKS** (required):
 + - Cite key claims as clickable links in the form \`[MM:SS](https://videos.example/watch?v=eval-restic&t=SECONDS)\`.
 + - Use ONLY the segment start times supplied with the transcript — never invent or estimate one.
@@ -952,9 +960,9 @@ exports[`assembled prompt snapshots technical-analysis for a text-only provider 
 `;
 
 exports[`assembled prompt snapshots technical-analysis with timestamp links 1`] = `
-"- [CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation (and any section the video doesn't support) entirely if it is analysis-only. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you". No timestamps.
+"- [CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation entirely if the video is analysis-only; Prerequisites and Pitfalls & Debugging too when the video has nothing for them. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you". No timestamps.
 - Welcome back to Homelab Notes. I'm Sam, and today I'm talking to Dana Ortiz, who runs infrastructure at a small credit union and, more importantly for us, runs a three-node home lab that she has actually restored from backup. Twice. Before we start, this episode is sponsored by NimbusVPS. Use code HOMELAB for twenty percent off your first month. Dana, you said on Mastodon that most home-lab backups aren't backups. What did you mean?
-+ [CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation (and any section the video doesn't support) entirely if it is analysis-only. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you".
++ [CONSTRAINTS]: All code and commands in fenced blocks with correct language tags, exactly as shown in the video. Preserve version numbers character-for-character. Omit Implementation entirely if the video is analysis-only; Prerequisites and Pitfalls & Debugging too when the video has nothing for them. Ignore intros, sponsors, and filler. Active voice, addressing the reader as "you".
 + **TIMESTAMP LINKS** (required):
 + - Cite key claims as clickable links in the form \`[MM:SS](https://videos.example/watch?v=eval-restic&t=SECONDS)\`.
 + - Use ONLY the segment start times supplied with the transcript — never invent or estimate one.

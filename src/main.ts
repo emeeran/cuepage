@@ -4,6 +4,7 @@ import { logger, LogLevel, setLogLevel } from './services/logger';
 import { MESSAGES } from './constants/index';
 import {
     AIResponse,
+    OutputFormat,
     PerformanceMode,
     ProcessStage,
     ProcessingOptions,
@@ -22,6 +23,8 @@ import { YouTubeUrlModal } from './components/features/youtube';
 import { ProcessingHistoryService, PROCESSING_HISTORY_KEY, withPluginDataLock } from './services/processing-history';
 import { SecureConfigService } from './secure-config';
 import { MAX_TRANSCRIPT_CHARS } from './services/transcript-service';
+import { resolveGenerationParams } from './templates/format-config';
+import { checkNoteStructure } from './templates/format-check';
 import { Notice, Plugin, TFile } from 'obsidian';
 import { DEFAULT_SETTINGS } from './constants/defaults';
 
@@ -80,6 +83,15 @@ const transcriptSourceCapWarning = (limit: number): string =>
     'the analysis covers the first portion only.';
 
 /** Warning for PromptService trimming the transcript to a format's budget. */
+/** The reply stopped at the output-token limit, so the note's end is missing. */
+const outputTruncatedWarning = (maxTokens: number): string =>
+    `⚠️ The AI stopped at its ${maxTokens.toLocaleString()}-token output limit, so the end of the note is missing. ` +
+    'Raise "Max tokens" in settings, or pick a shorter format.';
+
+/** Sections the format's skeleton asks for that the reply does not have. */
+const missingSectionsWarning = (sections: string[]): string =>
+    `The note is missing ${sections.length > 1 ? 'sections' : 'a section'} this format usually has: ${sections.join(', ')}.`;
+
 const transcriptTrimmedWarning = (info: { budget: number; originalLength: number }): string =>
     `Transcript trimmed to the first ${info.budget.toLocaleString()} of ` +
     `${info.originalLength.toLocaleString()} characters for this format.`;
@@ -425,6 +437,32 @@ export default class YoutubeClipperPlugin extends Plugin {
     }
 
     /**
+     * Warn when the reply came back incomplete: cut off at the output-token
+     * limit (reported by the provider), or missing sections its format's
+     * skeleton asks for. The note is still saved — a partial note beats none.
+     * A custom prompt defines its own structure, so only the cut-off is checked.
+     */
+    private checkReplyShape(
+        content: string,
+        format: OutputFormat,
+        outputTruncated: boolean,
+        maxTokens: number,
+        warnings: string[],
+    ): void {
+        if (outputTruncated) {
+            warnings.push(outputTruncatedWarning(maxTokens));
+            logger.warn('AI reply hit the output-token limit', 'Plugin', { format, maxTokens });
+            return;
+        }
+        if (this._settings.customPrompts?.[format]?.trim()) return;
+        const { missingSections } = checkNoteStructure(content, format);
+        if (missingSections.length) {
+            warnings.push(missingSectionsWarning(missingSections));
+            logger.info('AI reply is missing expected sections', 'Plugin', { format, missingSections });
+        }
+    }
+
+    /**
      * Turn a YouTube URL into a note in the vault.
      *
      * Never throws: every outcome — success, failure and cancellation — comes
@@ -567,9 +605,17 @@ export default class YoutubeClipperPlugin extends Plugin {
             });
 
             // Per-request generation parameters travel with the request, so two
-            // concurrent runs cannot clobber each other's provider state.
-            const effectiveMaxTokens = maxTokens ?? this._settings.defaultMaxTokens;
-            const effectiveTemperature = temperature ?? this._settings.defaultTemperature;
+            // concurrent runs cannot clobber each other's provider state. The
+            // format raises the output budget when its skeleton needs more room
+            // and caps the temperature where it must stay faithful to the source.
+            const { maxTokens: effectiveMaxTokens, temperature: effectiveTemperature } = resolveGenerationParams(
+                format,
+                {
+                    maxTokens: maxTokens ?? this._settings.defaultMaxTokens,
+                    temperature: temperature ?? this._settings.defaultTemperature,
+                },
+                transcript.fullText?.length ?? 0,
+            );
 
             logger.info('Processing video', 'AIService', {
                 videoId,
@@ -590,6 +636,8 @@ export default class YoutubeClipperPlugin extends Plugin {
             const failedReasons = new Map<string, string>();
             let aiResponse: AIResponse | undefined;
             let lastError: unknown;
+            // Set by the provider whose reply is kept; reset for every attempt.
+            let outputTruncated = false;
 
             // A model override is provider-specific: the user's Gemini model name
             // must NOT be sent to Ollama/OpenRouter/etc. when the chain falls
@@ -611,11 +659,15 @@ export default class YoutubeClipperPlugin extends Plugin {
             for (const name of chain) {
                 assertLive();
                 progress('ai', `Trying ${name}…`);
+                outputTruncated = false;
                 try {
                     aiResponse = await aiService.processWith(name, prompt, modelOverrideFor(name), undefined, false, {
                         signal,
                         maxTokens: effectiveMaxTokens,
                         temperature: effectiveTemperature,
+                        onOutputTruncated: () => {
+                            outputTruncated = true;
+                        },
                     });
                     break;
                 } catch (error) {
@@ -674,6 +726,7 @@ export default class YoutubeClipperPlugin extends Plugin {
                 result.failedProviders = failedProviders;
                 warnings.push(`⚠️ Fell back to ${aiResponse.provider} after ${failedProviders.join(', ')} failed.`);
             }
+            this.checkReplyShape(aiResponse.content, format, outputTruncated, effectiveMaxTokens, warnings);
 
             progress('ai', 'Formatting note…');
             const formattedContent = promptService.processAIResponse(

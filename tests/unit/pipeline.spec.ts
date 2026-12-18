@@ -45,8 +45,20 @@ const VIDEO_DATA: VideoData = {
     thumbnail: 'https://example.com/thumb.jpg',
 };
 
+/**
+ * A reply with every section the default format (executive-summary) expects,
+ * so a clean run produces no "missing sections" warning.
+ */
+const EXECUTIVE_SUMMARY_NOTE = [
+    '## Executive Summary',
+    '## Strategic Insights',
+    '## Impact Assessment',
+    '## Key References',
+    '## Action Items',
+].join('\n\n');
+
 const SUCCESS_RESPONSE: AIResponse = {
-    content: '# Generated note',
+    content: EXECUTIVE_SUMMARY_NOTE,
     provider: 'Google Gemini',
     model: 'gemini-2.0-flash',
 };
@@ -290,7 +302,8 @@ describe('processYouTubeVideo pipeline', () => {
                 'gemini-1.5-flash',
                 undefined,
                 false,
-                expect.objectContaining({ signal: expect.anything(), maxTokens: 4096, temperature: 0.5 }),
+                // The article skeleton needs more than the 4096-token setting: raised to its floor.
+                expect.objectContaining({ signal: expect.anything(), maxTokens: 8192, temperature: 0.5 }),
             );
             // A pinned provider is tried first; the chain stops at the first success.
             expect(mocks.processWith).toHaveBeenCalledTimes(1);
@@ -417,6 +430,96 @@ describe('processYouTubeVideo pipeline', () => {
                     filePath: 'YouTube/Notes/Test Video Title.md',
                 }),
             );
+        });
+    });
+
+    describe('reply shape', () => {
+        type RequestOptions = { maxTokens?: number; temperature?: number; onOutputTruncated?: () => void };
+        const lastRequest = (mocks: ContainerMocks): RequestOptions =>
+            mocks.processWith.mock.calls.at(-1)?.[5] as RequestOptions;
+
+        it('warns when the provider reports the reply hit the output-token limit', async () => {
+            const processWith = jest.fn(async (...args: unknown[]) => {
+                (args[5] as RequestOptions).onOutputTruncated?.();
+                return SUCCESS_RESPONSE;
+            });
+            const { container } = makeContainer({ processWith: processWith as unknown as jest.Mock });
+            const plugin = makePlugin(makeSettings(), container);
+
+            const result = await plugin.processYouTubeVideo(VIDEO_URL);
+
+            expect(result.success).toBe(true);
+            expect(result.warnings).toEqual([
+                expect.stringContaining('stopped at its 4,096-token output limit, so the end of the note is missing'),
+            ]);
+        });
+
+        it('only counts a cut-off from the provider whose reply was kept', async () => {
+            const processWith = jest
+                .fn(async (...args: unknown[]) => {
+                    (args[5] as RequestOptions).onOutputTruncated?.();
+                    throw new Error('Google Gemini: server error');
+                })
+                .mockImplementationOnce(async (...args: unknown[]) => {
+                    (args[5] as RequestOptions).onOutputTruncated?.();
+                    throw new Error('Google Gemini: server error');
+                })
+                .mockImplementationOnce(async () => ({ ...SUCCESS_RESPONSE, provider: 'Groq' }));
+            const { container } = makeContainer({ processWith: processWith as unknown as jest.Mock });
+            const plugin = makePlugin(makeSettings(), container);
+
+            const result = await plugin.processYouTubeVideo(VIDEO_URL);
+
+            expect(result.warnings?.join(' ')).not.toContain('output limit');
+        });
+
+        it('warns about sections the format expects but the reply lacks', async () => {
+            const processWith = jest.fn(async () => ({
+                ...SUCCESS_RESPONSE,
+                content: '## Executive Summary\n\n## Strategic Insights',
+            }));
+            const { container } = makeContainer({ processWith: processWith as unknown as jest.Mock });
+            const plugin = makePlugin(makeSettings(), container);
+
+            const result = await plugin.processYouTubeVideo(VIDEO_URL);
+
+            expect(result.success).toBe(true);
+            expect(result.warnings).toEqual([
+                'The note is missing sections this format usually has: Impact Assessment, Key References, Action Items.',
+            ]);
+        });
+
+        it('skips the section check when the format has a custom prompt', async () => {
+            const processWith = jest.fn(async () => ({ ...SUCCESS_RESPONSE, content: 'Five bullets.' }));
+            const { container } = makeContainer({ processWith: processWith as unknown as jest.Mock });
+            const plugin = makePlugin(
+                makeSettings({ customPrompts: { 'executive-summary': 'Summarise in five bullets.' } }),
+                container,
+            );
+
+            const result = await plugin.processYouTubeVideo(VIDEO_URL);
+
+            expect(result.warnings).toEqual([]);
+        });
+
+        it('raises the output budget for long formats and never lowers a larger setting', async () => {
+            const { container, mocks } = makeContainer();
+            const plugin = makePlugin(makeSettings({ defaultMaxTokens: 2048 }), container);
+
+            await plugin.processYouTubeVideo(VIDEO_URL, { format: 'technical-analysis' as OutputFormat });
+            expect(lastRequest(mocks).maxTokens).toBe(8192);
+
+            await plugin.processYouTubeVideo(VIDEO_URL, { format: 'quick-notes' as OutputFormat, maxTokens: 12_000 });
+            expect(lastRequest(mocks).maxTokens).toBe(12_000);
+        });
+
+        it('caps the temperature for the full transcript', async () => {
+            const { container, mocks } = makeContainer();
+            const plugin = makePlugin(makeSettings({ defaultTemperature: 0.8 }), container);
+
+            await plugin.processYouTubeVideo(VIDEO_URL, { format: 'complete-transcription' as OutputFormat });
+
+            expect(lastRequest(mocks).temperature).toBe(0.2);
         });
     });
 

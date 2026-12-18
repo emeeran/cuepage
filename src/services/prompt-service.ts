@@ -209,7 +209,8 @@ export const buildMinuteMarkedTranscript = (segments: TranscriptSegment[]): stri
 const SHARED_OUTPUT_RULES = `**OUTPUT FORMAT RULES:**
 - Output Obsidian-flavored Markdown only: no preambles ("Sure, here is…"), no sign-off, and never wrap the response in code fences.
 - When a structure skeleton is given, follow it exactly: replace every [bracketed placeholder] with real content and delete leftover instruction lines.
-- Ground every claim in the video content below. If the video doesn't cover what a section needs, write "Not covered in the video." — never invent facts, names, numbers, versions, or quotes.
+- Ground every claim in the video content below — never invent facts, names, numbers, versions, or quotes.
+- Leave out what the video gives you nothing for — table rows, bullets, sub-parts, and any section the format says to omit — rather than padding it. Only a required ## section the video doesn't cover at all keeps its heading, with the single line "Not covered in the video."
 - Do not number, label, or annotate transcript lines; numbered lists are for genuinely ordered content only.
 - No YAML frontmatter, no video embed markup, and no "Source" section — the plugin adds those automatically.
 - If the transcript ends with "[transcript truncated]", analyze only what is present; do not invent an ending.

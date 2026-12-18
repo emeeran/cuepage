@@ -49,6 +49,7 @@ export class OpenRouterProvider extends BaseAIProvider {
                 throw new Error('Invalid response format from OpenRouter API');
             }
 
+            this.reportFinishReason(this.openAIFinishReason(data), options);
             return this.extractContent(data);
         } catch (error) {
             if (error instanceof Error) {

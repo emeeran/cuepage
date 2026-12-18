@@ -124,6 +124,12 @@ export interface AIRequestOptions {
     maxTokens?: number;
     /** Per-request sampling temperature — applied for this call only, never stored on the provider. */
     temperature?: number;
+    /**
+     * Called when the reply stopped because it hit `maxTokens` (Gemini
+     * `MAX_TOKENS`, OpenAI-style `finish_reason: "length"`, Ollama
+     * `done_reason: "length"`) — the text is returned, but its end is missing.
+     */
+    onOutputTruncated?: () => void;
 }
 
 /** A timed transcript segment. Times are seconds since video start. */

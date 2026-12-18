@@ -12,6 +12,26 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Long formats are no longer cut off by the 4,096-token default.** Every format used the
+  same output limit, so an Article, Technical Analysis or Full Transcript often stopped
+  mid-note. Formats whose structure needs more now raise the limit: Article and Technical
+  Analysis to 8,192 tokens, 3C and Atom Notes to 6,144, and Full Transcript in step with
+  the transcript, up to 16,384. A larger setting is never lowered. Full Transcript also
+  caps the temperature at 0.2, so the AI keeps the speaker's words instead of paraphrasing.
+- **A cut-off note says so.** When the AI stops at its output limit (every provider reports
+  it), or a note lacks sections its format asks for, the run ends with a warning instead of
+  a note that looks complete. The note is still saved. Custom prompts get only the cut-off
+  warning, since they define their own sections.
+- **Gemini no longer drops the rest of a reply that arrives in several parts.** Only the
+  first part was kept.
+- **No more "Not covered in the video." filler.** The shared rules told the AI to write that
+  line for any section the video didn't cover, while the templates said to leave such parts
+  out. Now rows, bullets and optional sections with nothing behind them are left out, and
+  the line is kept only for a required section the video doesn't touch at all.
+- **Gemini's video instruction no longer fights the format.** It asked for "comprehensive"
+  analysis and transcription alongside, for example, Quick Notes' 300-word limit. It now
+  only says what the attached video adds, and leaves length and structure to the format.
+
 - **Processing history can no longer be wiped by one failed read.** If `data.json` could
   not be read at startup, history started empty and the next processed video saved that
   one-entry list over the real history on disk. A failed read is now retried before the next
