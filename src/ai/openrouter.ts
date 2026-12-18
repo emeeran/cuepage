@@ -1,3 +1,4 @@
+import type { HttpErrorCopy } from './error-utils';
 import { AI_MODELS } from '../constants/index';
 import { BaseAIProvider } from './base';
 import type { AIRequestOptions } from '../types';
@@ -11,30 +12,12 @@ import type { OpenAICompatibleResponse } from '../types/api-responses';
 
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
-/**
- * Extract clean error message from OpenRouter API response
- */
-function formatOpenRouterError(rawMessage: string): string {
-    const retryMatch = rawMessage.match(/retry in ([\d.]+)/i) ?? rawMessage.match(/(\d+)\s*seconds?/i);
-    const retryInfo = retryMatch ? ` Retry in ${Math.ceil(parseFloat(retryMatch[1]!))}s.` : '';
-
-    if (rawMessage.toLowerCase().includes('rate limit')) {
-        return `OpenRouter rate limit reached.${retryInfo}`;
-    }
-
-    if (rawMessage.toLowerCase().includes('insufficient') || rawMessage.toLowerCase().includes('credits')) {
-        return 'OpenRouter credits exhausted. Add credits at openrouter.ai/credits';
-    }
-
-    if (rawMessage.toLowerCase().includes('quota')) {
-        return `OpenRouter quota exceeded.${retryInfo}`;
-    }
-
-    return `OpenRouter API error.${retryInfo}`;
-}
-
 export class OpenRouterProvider extends BaseAIProvider {
     readonly name = 'OpenRouter';
+    protected readonly httpErrorCopy: HttpErrorCopy = {
+        keysUrl: 'openrouter.ai/keys',
+        billingUrl: 'openrouter.ai/credits',
+    };
     private siteUrl: string;
     private siteName: string;
 
@@ -45,7 +28,6 @@ export class OpenRouterProvider extends BaseAIProvider {
         this.siteName = 'YouTube Clipper Obsidian Plugin';
     }
 
-    // eslint-disable-next-line complexity, max-lines-per-function
     async process(prompt: string, options?: AIRequestOptions): Promise<string> {
         try {
             if (!this.apiKey || this.apiKey.trim().length === 0) {
@@ -62,27 +44,7 @@ export class OpenRouterProvider extends BaseAIProvider {
                 options,
             );
 
-            if (response.status === 401) {
-                throw new Error('OpenRouter API key is invalid. Please check your key at openrouter.ai/keys');
-            }
-
-            if (response.status === 402) {
-                throw new Error('OpenRouter credits exhausted. Add credits at openrouter.ai/credits');
-            }
-
-            if (response.status === 403) {
-                throw new Error('OpenRouter access denied. Your key may not have access to this model.');
-            }
-
-            if (response.status === 429) {
-                const errorData = (await this.safeJsonParse(response)) as any;
-                const errorMessage = errorData?.error?.message || '';
-                throw new Error(formatOpenRouterError(errorMessage));
-            }
-
-            if (!response.ok) {
-                await this.handleAPIError(response);
-            }
+            await this.handleAPIError(response);
 
             const data = await response.json();
 
@@ -95,7 +57,7 @@ export class OpenRouterProvider extends BaseAIProvider {
             if (error instanceof Error) {
                 throw error;
             }
-            throw new Error(`OpenRouter processing failed: ${error}`);
+            throw new Error(`OpenRouter processing failed: ${error}`, { cause: error });
         }
     }
 

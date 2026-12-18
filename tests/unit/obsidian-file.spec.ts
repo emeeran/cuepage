@@ -6,9 +6,9 @@
  * drive it through a real `MockApp` and assert on the vault's contents rather
  * than on call arguments.
  *
- * The conflict prompt is mocked out: `FileConflictModal` builds its DOM through
- * Obsidian's own `HTMLElement` extensions, which the mock deliberately does not
- * reimplement. What matters here is the decision the service acts on.
+ * The conflict prompt is mocked out here so each spec can script the decision
+ * the service acts on. The real dialog — its buttons, and dismissing it — is
+ * exercised end-to-end in `file-conflict.spec.ts`.
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
@@ -78,6 +78,25 @@ describe('ObsidianFileService.saveToFile — path handling', () => {
         // Nothing was created outside the intended subtree.
         expect(app.vault.store.allFilePaths()).toEqual([`YouTube/Notes/${TODAY}/Test Video Title.md`]);
     });
+
+    it('strips a leading ./ from the output path', async () => {
+        const { service } = makeService();
+        expect(await service.saveToFile(TITLE, '# note', './YouTube/Notes')).toBe(
+            `YouTube/Notes/${TODAY}/Test Video Title.md`,
+        );
+    });
+
+    it.each(['', '   ', '/', './'])(
+        'saves into a dated folder at the vault root for a blank output path (%j), never a /-rooted path',
+        async outputPath => {
+            const { service, app } = makeService();
+
+            const filePath = await service.saveToFile(TITLE, '# note', outputPath);
+
+            expect(filePath).toBe(`${TODAY}/Test Video Title.md`);
+            expect(app.vault.store.readFile(filePath)).toBe('# note');
+        },
+    );
 
     it('refuses an output path with parent-directory segments', async () => {
         const { service, app } = makeService();
@@ -153,6 +172,32 @@ describe('ObsidianFileService.saveToFile — titles', () => {
         expect(app.vault.store.allFolders()).toEqual(['YouTube', 'YouTube/Notes', DAILY_FOLDER]);
     });
 
+    it.each([
+        ['???', 'Untitled YouTube note'],
+        ['', 'Untitled YouTube note'],
+        ['   ', 'Untitled YouTube note'],
+        ['::**', 'Untitled YouTube note'],
+    ])('falls back to a visible name when the title %j sanitises to nothing', async (title, expected) => {
+        const { service, app } = makeService();
+
+        const filePath = await service.saveToFile(title, '# note', OUTPUT_PATH);
+
+        expect(filePath).toBe(`YouTube/Notes/${TODAY}/${expected}.md`);
+        expect(app.vault.store.readFile(filePath)).toBe('# note');
+    });
+
+    it.each([
+        ['.hack//Sign', 'hackSign'],
+        ['...And Justice for All', 'And Justice for All'],
+        ['Ends with dots...', 'Ends with dots'],
+    ])('never produces a hidden or trailing-dot file name from %j', async (title, expected) => {
+        const { service } = makeService();
+
+        const filePath = await service.saveToFile(title, '# note', OUTPUT_PATH);
+
+        expect(filePath).toBe(`YouTube/Notes/${TODAY}/${expected}.md`);
+    });
+
     it('caps the title at 100 characters', async () => {
         const { service } = makeService();
         const longTitle = 'x'.repeat(180);
@@ -212,6 +257,16 @@ describe('ObsidianFileService.saveToFile — conflicts', () => {
         expect(filePath).toBe(`YouTube/Notes/${TODAY}/Test Video Title (2).md`);
     });
 
+    it('numbers a copy by its extension only, even when the title contains ".md"', async () => {
+        const { service, app } = makeService();
+        app.vault.store.seed(`YouTube/Notes/${TODAY}/Intro to .md files.md`, 'old');
+        conflictDecisions.push('new-name');
+
+        const filePath = await service.saveToFile('Intro to .md files', 'new', OUTPUT_PATH);
+
+        expect(filePath).toBe(`YouTube/Notes/${TODAY}/Intro to .md files (1).md`);
+    });
+
     it('throws and writes nothing when the user cancels', async () => {
         const { service, app } = makeService();
         const existing = app.vault.store.seed(`YouTube/Notes/${TODAY}/Test Video Title.md`, 'old content');
@@ -245,6 +300,16 @@ describe('ObsidianFileService helpers', () => {
         expect(created).toBe(`${OUTPUT_PATH}/note (1).md`);
         expect(app.vault.store.readFile(taken.path)).toBe('taken');
         expect(app.vault.store.readFile(created)).toBe('fresh');
+    });
+
+    it('numbers a unique file by its extension only', async () => {
+        const { service } = makeService();
+        const { app } = { app: (service as unknown as { app: MockApp }).app };
+        app.vault.store.seed(`${OUTPUT_PATH}/a.md guide.md`, 'taken');
+
+        expect(await service.createUniqueFile(`${OUTPUT_PATH}/a.md guide.md`, 'fresh')).toBe(
+            `${OUTPUT_PATH}/a.md guide (1).md`,
+        );
     });
 
     it('opens an existing file through the workspace leaf', async () => {

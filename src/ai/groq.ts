@@ -1,6 +1,6 @@
+import type { HttpErrorCopy } from './error-utils';
 import { API_ENDPOINTS, AI_MODELS } from '../constants/index';
 import { BaseAIProvider } from './base';
-import { MESSAGES } from '../constants/index';
 import type { AIRequestOptions } from '../types';
 import type { OpenAICompatibleResponse } from '../types/api-responses';
 
@@ -10,6 +10,10 @@ import type { OpenAICompatibleResponse } from '../types/api-responses';
 
 export class GroqProvider extends BaseAIProvider {
     readonly name = 'Groq';
+    protected readonly httpErrorCopy: HttpErrorCopy = {
+        keysUrl: 'console.groq.com/keys',
+        billingUrl: 'console.groq.com/settings/billing',
+    };
 
     constructor(apiKey: string, model?: string, timeout?: number) {
         super(apiKey, model ?? AI_MODELS.GROQ, timeout);
@@ -26,17 +30,7 @@ export class GroqProvider extends BaseAIProvider {
             options,
         );
 
-        if (response.status === 402) {
-            throw new Error('Groq API requires a paid plan. Please check your billing settings.');
-        }
-
-        if (response.status === 404) {
-            throw new Error(MESSAGES.ERRORS.GROQ_MODEL_NOT_FOUND);
-        }
-
-        if (!response.ok) {
-            await this.handleAPIError(response);
-        }
+        await this.handleAPIError(response);
 
         const data = (await response.json()) as OpenAICompatibleResponse;
 

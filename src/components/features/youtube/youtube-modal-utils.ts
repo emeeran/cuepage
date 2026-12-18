@@ -234,9 +234,27 @@ export function formatRetryLabel(failedCount: number): string {
     return failedCount <= 1 ? 'Retry' : `Retry ${failedCount} failed`;
 }
 
+// ── Theme ────────────────────────────────────────────────────────────────────
+
+export type ModalTheme = 'light' | 'dark';
+
+/** The theme Obsidian is showing: it marks `<body>` with `theme-dark` / `theme-light`. */
+export function obsidianTheme(
+    body: HTMLElement | null = typeof document === 'undefined' ? null : document.body,
+): ModalTheme {
+    return body?.classList.contains('theme-dark') ? 'dark' : 'light';
+}
+
+/** Theme-toggle button content: it shows the theme a click switches TO. */
+export function themeToggleLabel(current: ModalTheme): { icon: string; label: string } {
+    return current === 'dark'
+        ? { icon: '☀️', label: 'Switch to light theme' }
+        : { icon: '🌙', label: 'Switch to dark theme' };
+}
+
 // ── Keyboard + timing helpers ────────────────────────────────────────────────
 
-/** True when the user has text selected — Ctrl+C must copy that, not our note path. */
+/** True when the user has text selected — Mod+C must copy that, not our note path. */
 export function hasTextSelection(doc: Document = document): boolean {
     const selection = doc.getSelection?.()?.toString() ?? '';
     return selection.trim().length > 0;

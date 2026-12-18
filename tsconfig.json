@@ -22,7 +22,9 @@
         "types": ["jest", "node"],
         "lib": [
             "DOM",
-            "ES6"
+            "ES6",
+            "ES2021.Promise",
+            "ES2022.Error"
         ]
     },
     "include": [

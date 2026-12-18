@@ -11,11 +11,13 @@ import {
     buildMinuteMarkedTranscript,
     buildTimestampedSection,
     formatTimestamp,
+    stripStartPosition,
     withTimestampParam,
 } from '../../../src/services/prompt-service';
 import { TranscriptSegment, VideoData } from '../../../src/types';
 
 jest.mock('../../../src/services/logger', () => ({
+    ...jest.requireActual<typeof import('../../../src/services/logger')>('../../../src/services/logger'),
     logger: {
         debug: jest.fn(),
         info: jest.fn(),
@@ -64,6 +66,33 @@ describe('withTimestampParam', () => {
 
     it('appends ?t= when the URL has no query', () => {
         expect(withTimestampParam('https://youtu.be/abc12345678', 65)).toBe('https://youtu.be/abc12345678?t=65');
+    });
+
+    it('replaces a start position the URL arrived with instead of stacking a second t=', () => {
+        expect(withTimestampParam(`${VIDEO_URL}&t=90`, 65)).toBe(`${VIDEO_URL}&t=65`);
+        expect(withTimestampParam('https://youtu.be/abc12345678?t=90', 65)).toBe('https://youtu.be/abc12345678?t=65');
+    });
+});
+
+describe('stripStartPosition', () => {
+    it.each([
+        [`${VIDEO_URL}&t=90`, VIDEO_URL],
+        [`${VIDEO_URL}&t=1m30s`, VIDEO_URL],
+        [`${VIDEO_URL}&start=90`, VIDEO_URL],
+        [`${VIDEO_URL}&time_continue=90`, VIDEO_URL],
+        [`${VIDEO_URL}#t=90`, VIDEO_URL],
+        ['https://youtu.be/abc12345678?t=90', 'https://youtu.be/abc12345678'],
+        [`${VIDEO_URL}&list=PL123&t=90`, `${VIDEO_URL}&list=PL123`],
+    ])('removes the start position from %s', (input, expected) => {
+        expect(stripStartPosition(input)).toBe(expected);
+    });
+
+    it('leaves a URL without a start position untouched', () => {
+        expect(stripStartPosition(VIDEO_URL)).toBe(VIDEO_URL);
+    });
+
+    it('returns unparseable input unchanged', () => {
+        expect(stripStartPosition('not a url')).toBe('not a url');
     });
 });
 
@@ -141,6 +170,34 @@ describe('AIPromptService timestamps and custom prompts', () => {
         });
         expect(prompt).toContain('**TIMESTAMP LINKS**');
         expect(prompt).not.toContain('No timestamps.');
+    });
+
+    it('shows the model a link base without the start position the URL arrived with', () => {
+        const prompt = service.createAnalysisPrompt({
+            videoData,
+            videoUrl: `${VIDEO_URL}&t=754`,
+            format: 'quick-notes',
+            transcript: 'Some content',
+            segments,
+        });
+        expect(prompt).toContain(`[MM:SS](${VIDEO_URL}&t=SECONDS)`);
+        expect(prompt).not.toContain('t=754&t=');
+    });
+
+    it('builds the complete-transcription index on a clean base but keeps the original URL in Source', () => {
+        const sentUrl = `${VIDEO_URL}&t=754`;
+        const note = service.processAIResponse(
+            '# Notes\n\nBody',
+            'Groq',
+            'm',
+            'complete-transcription',
+            videoData,
+            sentUrl,
+            segments,
+        );
+        expect(note).toContain(`(${VIDEO_URL}&t=65)`);
+        expect(note).not.toContain('t=754&t=');
+        expect(note).toContain(`**Video**: ${sentUrl}`);
     });
 
     it('omits the timestamp instruction when segments are absent', () => {

@@ -1,7 +1,7 @@
 /* eslint-disable max-lines */
 import { BaseModal } from '../../common/base-modal';
 import { ErrorHandler } from '../../../services/error-handler';
-import { logger } from '../../../services/logger';
+import { errorMessage, logger } from '../../../services/logger';
 import { MESSAGES } from '../../../constants/index';
 import { PROVIDER_MODEL_OPTIONS } from '../../../ai/api';
 import { BatchItemResult, OutputFormat, ProcessingOptions, ProcessingResult, ProgressUpdate } from '../../../types';
@@ -33,8 +33,11 @@ import {
     stepIndexForStage,
     summarizeBatch,
     withTimeout,
+    ModalTheme,
+    obsidianTheme,
+    themeToggleLabel,
 } from './youtube-modal-utils';
-import { App, Notice, requestUrl } from 'obsidian';
+import { App, EventRef, Notice, requestUrl } from 'obsidian';
 
 /**
  * YouTube URL input modal component
@@ -134,6 +137,11 @@ export class YouTubeUrlModal extends BaseModal {
 
     // Run state
     private abortController?: AbortController;
+    private themeButton?: HTMLButtonElement;
+    private currentTheme: ModalTheme = 'light';
+    /** Set once the user uses the toggle; until then the modal follows Obsidian. */
+    private themeOverride: ModalTheme | null = null;
+    private cssChangeRef?: EventRef;
     private results: BatchItemResult[] = [];
     private lastRun?: ModalSubmission;
     private runPrefix = '';
@@ -232,7 +240,11 @@ export class YouTubeUrlModal extends BaseModal {
             } else {
                 this.updateModelDropdown(this.options.modelOptions ?? {});
             }
-        } catch {
+        } catch (error) {
+            logger.warn('Model list refresh failed — keeping the current list', 'Modal', {
+                provider: this.selectedProvider,
+                error: errorMessage(error),
+            });
             this.updateModelDropdown(this.options.modelOptions ?? {});
         }
     }
@@ -245,8 +257,11 @@ export class YouTubeUrlModal extends BaseModal {
             this.contentEl.empty();
             this.contentEl.addClass('ytc-modal-content-wrapper');
 
-            // Apply light mode by default
-            this.modalEl?.classList.add('ytc-themed-modal', 'ytc-modal-light');
+            // Start in Obsidian's own theme, and follow it while open (see followObsidianTheme).
+            this.modalEl?.classList.add('ytc-themed-modal');
+            this.themeOverride = null;
+            this.applyTheme(obsidianTheme());
+            this.followObsidianTheme();
 
             this.createTopBar();
             this.createUrlSection();
@@ -274,19 +289,46 @@ export class YouTubeUrlModal extends BaseModal {
         title.appendText(' YouTube to Note');
         this.headerEl = title;
 
-        // Theme toggle
-        const themeBtn = topBar.createEl('button', { cls: 'ytc-theme-toggle' });
-        themeBtn.innerHTML = '☀️';
-        themeBtn.title = 'Toggle light/dark theme';
-        themeBtn.setAttribute('aria-label', 'Toggle theme');
-
-        let isDark = false;
-        themeBtn.addEventListener('click', () => {
-            isDark = !isDark;
-            this.modalEl?.classList.toggle('ytc-modal-dark', isDark);
-            this.modalEl?.classList.toggle('ytc-modal-light', !isDark);
-            themeBtn.innerHTML = isDark ? '☀️' : '🌙';
+        // Theme toggle — an explicit choice for this modal; it stops following Obsidian.
+        this.themeButton = topBar.createEl('button', { cls: 'ytc-theme-toggle' });
+        this.themeButton.addEventListener('click', () => {
+            const next: ModalTheme = this.currentTheme === 'dark' ? 'light' : 'dark';
+            this.themeOverride = next;
+            this.applyTheme(next);
         });
+        this.applyTheme(this.currentTheme);
+    }
+
+    /** Put `theme`'s token class on the modal and keep the toggle's icon/label in step. */
+    private applyTheme(theme: ModalTheme): void {
+        this.currentTheme = theme;
+        this.modalEl?.classList.toggle('ytc-modal-dark', theme === 'dark');
+        this.modalEl?.classList.toggle('ytc-modal-light', theme === 'light');
+        if (this.themeButton) {
+            const { icon, label } = themeToggleLabel(theme);
+            this.themeButton.textContent = icon;
+            this.themeButton.title = label;
+            this.themeButton.setAttribute('aria-label', label);
+        }
+    }
+
+    /**
+     * Track Obsidian theme switches while the modal is open, until the user picks a
+     * theme with the toggle. Obsidian fires `css-change` when the theme changes; the
+     * ref is released in onClose.
+     */
+    private followObsidianTheme(): void {
+        this.stopFollowingObsidianTheme();
+        this.cssChangeRef = this.app.workspace.on('css-change', () => {
+            if (this.themeOverride === null) this.applyTheme(obsidianTheme());
+        });
+    }
+
+    private stopFollowingObsidianTheme(): void {
+        if (this.cssChangeRef) {
+            this.app.workspace.offref(this.cssChangeRef);
+            this.cssChangeRef = undefined;
+        }
     }
 
     /**
@@ -331,8 +373,7 @@ export class YouTubeUrlModal extends BaseModal {
         const controlsRow = container.createDiv('ytc-controls-row');
 
         // 1. Output Format (Left)
-        const formatWrapper = controlsRow.createDiv();
-        formatWrapper.style.flex = '1';
+        const formatWrapper = controlsRow.createDiv('ytc-controls-cell');
 
         const formatLabel = formatWrapper.createEl('label');
         formatLabel.textContent = 'OUTPUT FORMAT';
@@ -358,8 +399,7 @@ export class YouTubeUrlModal extends BaseModal {
         });
 
         // 2. AI Config Toggle (Right)
-        const aiToggleWrapper = controlsRow.createDiv();
-        aiToggleWrapper.style.flex = '1';
+        const aiToggleWrapper = controlsRow.createDiv('ytc-controls-cell');
 
         const aiLabel = aiToggleWrapper.createEl('label');
         aiLabel.textContent = 'AI CONFIGURATION';
@@ -417,9 +457,8 @@ export class YouTubeUrlModal extends BaseModal {
         const toggleAI = () => {
             isExpanded = !isExpanded;
             aiContent.classList.toggle('is-visible', isExpanded);
+            // `.ytc-ai-toggle-btn.active` draws the accent border and flips the chevron.
             aiToggleBtn.classList.toggle('active', isExpanded);
-            aiToggleBtn.style.borderColor = isExpanded ? 'var(--ytc-accent)' : 'var(--ytc-border)';
-            chevron.style.transform = isExpanded ? 'rotate(180deg)' : 'rotate(0deg)';
         };
 
         aiToggleBtn.addEventListener('click', toggleAI);
@@ -499,27 +538,16 @@ export class YouTubeUrlModal extends BaseModal {
         const wrapper = aiContent.createDiv('ytc-user-instructions-wrapper');
 
         const headerRow = wrapper.createDiv('ytc-user-instructions-header');
-        headerRow.style.display = 'flex';
-        headerRow.style.alignItems = 'center';
-        headerRow.style.justifyContent = 'space-between';
 
         const label = headerRow.createEl('label');
         label.textContent = 'USER INSTRUCTIONS (optional)';
         label.addClass('ytc-field-label');
 
-        this.clearInstructionsButton = headerRow.createEl('button');
+        this.clearInstructionsButton = headerRow.createEl('button', { cls: 'ytc-clear-instructions-btn' });
         this.clearInstructionsButton.type = 'button';
         this.clearInstructionsButton.textContent = '✖ Clear';
         this.clearInstructionsButton.title = 'Clear instructions';
         this.clearInstructionsButton.setAttribute('aria-label', 'Clear user instructions');
-        this.clearInstructionsButton.style.cssText = [
-            'background: none',
-            'border: none',
-            'cursor: pointer',
-            'font-size: 11px',
-            'color: var(--text-muted)',
-            'padding: 0 2px',
-        ].join(';');
         this.clearInstructionsButton.addEventListener('click', () => this.clearUserInstructions());
 
         this.userInstructionsTextarea = wrapper.createEl('textarea', {
@@ -532,16 +560,6 @@ export class YouTubeUrlModal extends BaseModal {
         this.userInstructionsTextarea.addEventListener('input', () => {
             this.userInstructions = this.userInstructionsTextarea?.value ?? '';
             this.updateClearInstructionsVisibility();
-        });
-        this.userInstructionsTextarea.addEventListener('focus', () => {
-            if (this.userInstructionsTextarea) {
-                this.userInstructionsTextarea.style.borderColor = 'var(--ytc-accent)';
-            }
-        });
-        this.userInstructionsTextarea.addEventListener('blur', () => {
-            if (this.userInstructionsTextarea) {
-                this.userInstructionsTextarea.style.borderColor = 'var(--ytc-border)';
-            }
         });
         this.updateClearInstructionsVisibility();
     }
@@ -556,7 +574,8 @@ export class YouTubeUrlModal extends BaseModal {
 
     private updateClearInstructionsVisibility(): void {
         if (this.clearInstructionsButton) {
-            this.clearInstructionsButton.style.visibility = this.userInstructions.trim() ? 'visible' : 'hidden';
+            // `ytc-invisible` keeps the button's space so the header row does not jump.
+            this.clearInstructionsButton.classList.toggle('ytc-invisible', !this.userInstructions.trim());
         }
     }
 
@@ -661,7 +680,11 @@ export class YouTubeUrlModal extends BaseModal {
             } else {
                 this.renderPreviewFallback(videoId);
             }
-        } catch {
+        } catch (error) {
+            logger.debug('Preview metadata unavailable — showing the plain preview', 'Modal', {
+                videoId,
+                error: errorMessage(error),
+            });
             if (isCurrent()) this.renderPreviewFallback(videoId);
         }
     }
@@ -706,7 +729,7 @@ export class YouTubeUrlModal extends BaseModal {
         this.modelSelect.innerHTML = '<option value="">Loading models...</option>';
         this.modelSelect.disabled = true;
 
-        let models: string[] = [];
+        let models: string[];
         let sourceInfo = '';
 
         if (modelOptionsMap?.[currentProvider]) {
@@ -725,27 +748,17 @@ export class YouTubeUrlModal extends BaseModal {
         this.modelSelect.innerHTML = '';
 
         if (models.length > 0) {
-            const countOption = this.modelSelect.createEl('option');
+            const countOption = this.modelSelect.createEl('option', { cls: 'ytc-model-count-option' });
             countOption.value = '';
             countOption.textContent = `📋 ${models.length} models${sourceInfo}`;
             countOption.disabled = true;
-            countOption.style.cssText = `
-                font-weight: 600;
-                color: var(--text-muted);
-                font-size: 12px;
-                background: var(--background-secondary);
-            `;
         }
 
         models.forEach(model => {
             if (!this.modelSelect) return;
-            const option = this.modelSelect.createEl('option');
+            const option = this.modelSelect.createEl('option', { cls: 'ytc-model-option' });
             option.value = model;
             option.textContent = formatModelNameWithMultimodal(currentProvider, model);
-            option.style.cssText = `
-                color: var(--text-normal);
-                background: var(--background-primary);
-            `;
         });
 
         this.modelSelect.disabled = false;
@@ -767,13 +780,11 @@ export class YouTubeUrlModal extends BaseModal {
         this.selectedModel = modelToSelect;
 
         if (models.length > 0) {
-            this.modelSelect.style.transition = 'background 0.3s ease';
-            this.modelSelect.style.background = 'var(--background-modifier-hover)';
+            // Brief highlight so a refreshed list is noticeable (`.ytc-model-select.is-flashing`).
+            this.modelSelect.classList.add('is-flashing');
             this.cancelLater(this.dropdownFlashTimer);
             this.dropdownFlashTimer = this.later(() => {
-                if (this.modelSelect) {
-                    this.modelSelect.style.background = '';
-                }
+                this.modelSelect?.classList.remove('is-flashing');
             }, 300);
         }
     }
@@ -810,11 +821,6 @@ export class YouTubeUrlModal extends BaseModal {
     /** '📡 Metadata → 📝 Transcript → 🧠 AI → 💾 Save' checklist, advanced by onProgress. */
     private createStageChecklist(parent: HTMLElement): void {
         const list = parent.createDiv('ytc-progress-stages');
-        list.style.display = 'flex';
-        list.style.gap = '10px';
-        list.style.flexWrap = 'wrap';
-        list.style.marginBottom = '6px';
-        list.style.fontSize = '12px';
 
         this.stageEls = PROGRESS_STEPS.map(step => {
             const el = list.createSpan('ytc-progress-stage');
@@ -825,13 +831,9 @@ export class YouTubeUrlModal extends BaseModal {
         });
     }
 
+    /** `.ytc-progress-stage[data-state=…]` in styles.css renders each state. */
     private setStepState(el: HTMLElement, state: 'pending' | 'active' | 'done'): void {
-        const styles: Record<typeof state, string> = {
-            pending: 'color: var(--text-muted); opacity: 0.55; font-weight: 400;',
-            active: 'color: var(--ytc-accent, #00b894); opacity: 1; font-weight: 600;',
-            done: 'color: var(--text-muted); opacity: 0.9; font-weight: 400;',
-        };
-        el.style.cssText = styles[state];
+        el.setAttribute('data-state', state);
     }
 
     private resetStageChecklist(): void {
@@ -962,14 +964,14 @@ export class YouTubeUrlModal extends BaseModal {
             return false;
         });
 
-        this.scope.register(['Ctrl'], 'o', () => {
-            if (this.openButton && this.openButton.style.display !== 'none') {
+        this.scope.register(['Mod'], 'o', () => {
+            if (this.openButton && this.secondaryActionsRow?.classList.contains('is-visible')) {
                 void this.handleOpenFile();
             }
             return false;
         });
 
-        this.scope.register(['Ctrl'], 'c', () => {
+        this.scope.register(['Mod'], 'c', () => {
             // Selected text must stay copyable — only offer the note path when
             // there is nothing selected to copy instead.
             if (hasTextSelection()) return true;
@@ -981,7 +983,7 @@ export class YouTubeUrlModal extends BaseModal {
             return true;
         });
 
-        this.scope.register(['Ctrl', 'Shift'], 'v', async () => {
+        this.scope.register(['Mod', 'Shift'], 'v', async () => {
             try {
                 const clipText = await navigator.clipboard.readText();
                 const urls = extractYouTubeUrls(clipText);
@@ -992,8 +994,9 @@ export class YouTubeUrlModal extends BaseModal {
                         this.processButton.click();
                     }
                 }
-            } catch {
-                // Clipboard access denied
+            } catch (error) {
+                // Typically the clipboard permission was denied — nothing to paste.
+                logger.debug('Clipboard read failed', 'Modal', { error: errorMessage(error) });
             }
             return false;
         });
@@ -1019,7 +1022,6 @@ export class YouTubeUrlModal extends BaseModal {
         const hasUrls = parsed.urls.length > 0;
 
         this.processButton.disabled = !hasUrls || this.isProcessing;
-        this.processButton.style.opacity = this.processButton.disabled ? '0.5' : '1';
 
         this.updateUrlCountHint(parsed);
 
@@ -1058,10 +1060,8 @@ export class YouTubeUrlModal extends BaseModal {
             parts.push(`🚫 ${parsed.droppedCount} more over the ${MAX_BATCH_URLS}-video limit.`);
         }
 
+        // An empty hint collapses (`.ytc-url-count-hint:empty`).
         this.urlCountHint.textContent = parts.join(' ');
-        this.urlCountHint.style.cssText = parts.length
-            ? 'font-size: 12px; color: var(--text-muted); margin-top: 4px;'
-            : '';
     }
 
     private setValidationMessage(message: string, type: 'info' | 'success' | 'error' = 'info'): void {
@@ -1207,7 +1207,9 @@ export class YouTubeUrlModal extends BaseModal {
 
         const known = typeof percent === 'number' && percent >= 0;
         const width = known ? Math.min(100, percent) : (stepIndex / PROGRESS_STEPS.length) * 100;
-        this.progressBar.style.width = `${width}%`;
+        // The fill reads its width from this variable; a plain inline `width`
+        // would lose to the stylesheet's `width: … !important`.
+        this.progressBar.style.setProperty('--ytc-progress', `${width}%`);
 
         if (this.progressBarTrack) {
             if (known) {
@@ -1335,39 +1337,33 @@ export class YouTubeUrlModal extends BaseModal {
     private renderBatchSummary(parent: HTMLElement, summary: BatchSummary): void {
         const line = parent.createDiv('ytc-batch-summary');
         line.textContent = formatBatchSummary(summary);
-        line.style.cssText = 'font-size: 13px; font-weight: 600; margin: 8px 0 4px;';
     }
 
     private renderBatchRow(parent: HTMLElement, item: BatchItemResult, index: number): void {
         const row = parent.createDiv('ytc-batch-row');
-        row.style.cssText = 'display: flex; align-items: baseline; gap: 6px; font-size: 12px; margin-top: 4px;';
 
         const result = item.result;
         const icon = !result.success ? '❌' : result.duplicateOfPath ? '⚠️' : '✅';
-        const label = row.createSpan();
-        label.style.flexShrink = '0';
+        const label = row.createSpan('ytc-batch-row-index');
         label.textContent = `${index + 1}. ${icon}`;
 
         if (result.success && result.filePath) {
             this.createNoteLink(row, result.filePath);
             const attribution = formatAttribution(result);
             if (attribution) {
-                const meta = row.createSpan();
+                const meta = row.createSpan('ytc-muted');
                 meta.textContent = `· 🧠 ${attribution}`;
-                meta.style.color = 'var(--text-muted)';
             }
         } else if (result.success) {
             const fallback = row.createSpan();
             fallback.textContent = 'Note created';
         } else {
-            const failure = row.createSpan();
+            const failure = row.createSpan('ytc-muted');
             failure.textContent = `${item.url} — ${result.error ?? 'Processing failed'}`;
-            failure.style.color = 'var(--text-muted)';
         }
 
         if (result.duplicateOfPath) {
-            const dup = row.createSpan();
-            dup.style.color = 'var(--text-muted)';
+            const dup = row.createSpan('ytc-muted');
             dup.appendText(' · 📑 earlier note: ');
             this.createNoteLink(row, result.duplicateOfPath, noteNameFromPath(result.duplicateOfPath));
         }
@@ -1403,17 +1399,15 @@ export class YouTubeUrlModal extends BaseModal {
     private createDetailLine(parent: HTMLElement, text: string): HTMLDivElement {
         const line = parent.createDiv('ytc-detail-line');
         line.textContent = text;
-        line.style.cssText = 'font-size: 12px; color: var(--text-muted); margin-top: 4px;';
         return line;
     }
 
     /** Clickable link to a note in the vault (opened through onOpenFile). */
     private createNoteLink(parent: HTMLElement, filePath: string, label?: string): void {
-        const link = parent.createEl('a', { text: label ?? noteNameFromPath(filePath) });
+        const link = parent.createEl('a', { cls: 'ytc-note-link', text: label ?? noteNameFromPath(filePath) });
         link.setAttribute('role', 'button');
         link.setAttribute('tabindex', '0');
         link.title = filePath;
-        link.style.cssText = 'cursor: pointer; text-decoration: underline;';
         const open = () => void this.openNote(filePath);
         link.addEventListener('click', open);
         link.addEventListener('keydown', e => {
@@ -1443,7 +1437,6 @@ export class YouTubeUrlModal extends BaseModal {
         }
         if (this.processButton) {
             this.processButton.disabled = false;
-            this.processButton.style.opacity = '1';
             this.processButton.classList.add('is-visible');
             this.processButton.innerHTML = PROCESS_BUTTON_HTML;
         }
@@ -1484,10 +1477,9 @@ export class YouTubeUrlModal extends BaseModal {
         }
 
         const message = this.createDetailLine(this.resultContainer, `❌ ${this.lastErrorMessage}`);
-        message.style.color = 'var(--text-error, #d63031)';
+        message.addClass('is-error');
 
         const actions = this.resultContainer.createDiv('ytc-error-actions');
-        actions.style.cssText = 'display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap;';
 
         this.retryButton = actions.createEl('button', { cls: 'ytc-action-btn ytc-secondary-btn' });
         this.retryButton.innerHTML = [
@@ -1573,14 +1565,14 @@ export class YouTubeUrlModal extends BaseModal {
             const textarea = document.createElement('textarea');
             textarea.value = this.lastErrorMessage;
             textarea.setAttribute('readonly', 'true');
-            textarea.style.position = 'fixed';
-            textarea.style.opacity = '0';
+            textarea.className = 'ytc-offscreen-copy';
             document.body.appendChild(textarea);
             textarea.select();
             const copied = document.execCommand('copy');
             textarea.remove();
             return copied;
-        } catch {
+        } catch (error) {
+            logger.debug('Legacy copy fallback failed', 'Modal', { error: errorMessage(error) });
             return false;
         }
     }
@@ -1607,7 +1599,6 @@ export class YouTubeUrlModal extends BaseModal {
         }
         if (this.processButton) {
             this.processButton.disabled = false;
-            this.processButton.style.opacity = '1';
             this.processButton.innerHTML = PROCESS_BUTTON_HTML;
         }
         // Deliberately no error Notice — cancelling is not a failure.
@@ -1690,7 +1681,7 @@ export class YouTubeUrlModal extends BaseModal {
     }
 
     private setupKeyboardShortcuts(): void {
-        this.scope.register(['Ctrl'], 'Enter', () => {
+        this.scope.register(['Mod'], 'Enter', () => {
             if (this.processButton && !this.processButton.disabled) {
                 this.processButton.click();
             }
@@ -1699,6 +1690,7 @@ export class YouTubeUrlModal extends BaseModal {
     }
 
     onClose(): void {
+        this.stopFollowingObsidianTheme();
         this.stopTimer();
         this.cancelLater(this.copyPathTimer);
         this.cancelLater(this.dropdownFlashTimer);

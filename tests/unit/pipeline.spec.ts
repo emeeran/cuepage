@@ -462,6 +462,29 @@ describe('processYouTubeVideo pipeline', () => {
             expect(mocks.saveToFile).not.toHaveBeenCalled();
         });
 
+        it("shows each provider's own message verbatim — no re-wording, no doubled name, no dead Retry", async () => {
+            const geminiMessage = 'Google Gemini: Rate limit reached. Retry in 7s. Try a shorter video or wait.';
+            const groqMessage =
+                'Groq: Invalid or expired API key. Check it in the plugin settings or at console.groq.com/keys.';
+            const processWith = jest
+                .fn<() => Promise<AIResponse>>()
+                .mockRejectedValueOnce(new Error(geminiMessage))
+                .mockRejectedValue(new Error(groqMessage));
+            const { container } = makeContainer({ processWith });
+            const plugin = makePlugin(makeSettings(), container);
+
+            const result = await plugin.processYouTubeVideo(VIDEO_URL);
+
+            expect(result.error).toBe(`All AI providers failed — ${geminiMessage} · ${groqMessage}`);
+            expect(result.error).not.toContain('Groq: Groq');
+            const failure = getNoticeCalls()[1];
+            // Both reasons reach the notice — the rate limit no longer hides the bad key.
+            expect(failure?.message).toContain('Retry in 7s');
+            expect(failure?.message).toContain('console.groq.com/keys');
+            // A normal, self-dismissing notice (the old quota notice was pinned open with a Retry that did nothing).
+            expect(failure?.duration).toBeUndefined();
+        });
+
         it('scopes a model override to providers that actually offer it (auto mode)', async () => {
             const processWith = jest
                 .fn<() => Promise<AIResponse>>()
@@ -594,6 +617,45 @@ describe('processYouTubeVideo pipeline', () => {
             expect(result.error).toBe('Processing cancelled');
             expect(result.filePath).toBeUndefined();
             expect(mocks.saveToFile).not.toHaveBeenCalled();
+        });
+
+        it('reports success with the file path when the cancel lands after the note is written', async () => {
+            const controller = new AbortController();
+            const { container, mocks } = makeContainer();
+            mocks.saveToFile.mockImplementation(async () => {
+                controller.abort(); // user hits Cancel while the vault write completes
+                return 'YouTube/Notes/Test Video Title.md';
+            });
+            const history = {
+                find: jest.fn(() => undefined),
+                add: jest.fn(async () => {
+                    throw new Error('history write failed');
+                }),
+            };
+            const plugin = makePlugin(makeSettings(), container, history as unknown as ProcessingHistoryService);
+
+            const result = await plugin.processYouTubeVideo(VIDEO_URL, { signal: controller.signal });
+
+            expect(result.success).toBe(true);
+            expect(result.error).toBeUndefined();
+            expect(result.filePath).toBe('YouTube/Notes/Test Video Title.md');
+        });
+
+        it('keeps a written note a success when only the history write fails', async () => {
+            const { container } = makeContainer();
+            const history = {
+                find: jest.fn(() => undefined),
+                add: jest.fn(async () => {
+                    throw new Error('disk full');
+                }),
+            };
+            const plugin = makePlugin(makeSettings(), container, history as unknown as ProcessingHistoryService);
+
+            const result = await plugin.processYouTubeVideo(VIDEO_URL);
+
+            expect(result.success).toBe(true);
+            expect(result.filePath).toBe('YouTube/Notes/Test Video Title.md');
+            expect(getNoticeCalls().some(n => n.message.startsWith('❌'))).toBe(false);
         });
 
         it('refuses to start while the plugin is unloading', async () => {

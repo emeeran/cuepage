@@ -1,26 +1,13 @@
-import { DOMUtilsInterface, StyleObject } from './types';
 import { MODAL_CSS_CLASSES } from './constants/index';
 
 /**
  * DOM manipulation utilities to eliminate code duplication
  *
  * Presentation is owned by `styles.css`: the helpers below only attach the
- * semantic classes from `MODAL_CSS_CLASSES`. `applyStyles` stays available for
- * genuinely dynamic values (positions, measured widths, progress), not for
- * static styling.
+ * semantic classes from `MODAL_CSS_CLASSES`.
  */
 
-export class DOMUtils implements DOMUtilsInterface {
-    /**
-     * Apply styles to an HTML element.
-     *
-     * Reserved for runtime-computed values; static appearance belongs in
-     * `styles.css` behind a class from `MODAL_CSS_CLASSES`.
-     */
-    static applyStyles(element: HTMLElement, styles: StyleObject): void {
-        Object.assign(element.style, styles);
-    }
-
+export class DOMUtils {
     /**
      * Create a standardized button container
      */
@@ -69,41 +56,5 @@ export class DOMUtils implements DOMUtilsInterface {
      */
     static createModalMessage(parent: HTMLElement, text: string): HTMLParagraphElement {
         return parent.createEl('p', { text, cls: MODAL_CSS_CLASSES.message });
-    }
-
-    /**
-     * Set up keyboard event handlers for modals
-     */
-    static setupModalKeyHandlers(element: HTMLElement, onEnter: () => void, onEscape?: () => void): void {
-        element.addEventListener('keydown', e => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                e.stopPropagation();
-                onEnter();
-            }
-            if (e.key === 'Escape' && onEscape) {
-                e.preventDefault();
-                e.stopPropagation();
-                onEscape();
-            }
-        });
-    }
-
-    // Instance methods implementing interface
-    applyStyles(element: HTMLElement, styles: StyleObject): void {
-        DOMUtils.applyStyles(element, styles);
-    }
-
-    createButtonContainer(parent: HTMLElement): HTMLDivElement {
-        return DOMUtils.createButtonContainer(parent);
-    }
-
-    createStyledButton(
-        container: HTMLElement,
-        text: string,
-        isPrimary = false,
-        onClick?: () => void,
-    ): HTMLButtonElement {
-        return DOMUtils.createStyledButton(container, text, isPrimary, onClick);
     }
 }

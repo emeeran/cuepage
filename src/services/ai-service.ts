@@ -5,6 +5,7 @@
 
 import { AIProvider, AIRequestOptions, AIResponse, YouTubePluginSettings } from '../types';
 import { PROVIDER_MODEL_OPTIONS } from '../ai/api';
+import { errorMessage, logger } from './logger';
 
 export class AIService {
     private providerMap: Map<string, AIProvider> = new Map();
@@ -83,7 +84,11 @@ export class AIService {
                                 provider: fallbackProvider.name,
                                 model: fallbackProvider.model || 'default',
                             };
-                        } catch {
+                        } catch (error) {
+                            logger.warn('Fallback provider failed — trying the next one', 'AIService', {
+                                provider: name,
+                                error: errorMessage(error),
+                            });
                             continue;
                         }
                     }
@@ -158,7 +163,11 @@ export class AIService {
             const result = ordered.length > 0 ? ordered : staticModels;
             this.modelCache.set(providerName, { models: result, ts: Date.now() });
             return result;
-        } catch {
+        } catch (error) {
+            logger.warn('Live model list unavailable — using the built-in list', 'AIService', {
+                provider: providerName,
+                error: errorMessage(error),
+            });
             return staticModels;
         }
     }
@@ -235,8 +244,12 @@ export class AIService {
             if (typeof provider.cleanup === 'function') {
                 try {
                     provider.cleanup();
-                } catch {
-                    // Ignore cleanup errors
+                } catch (error) {
+                    // Cleanup must not stop the other providers from cleaning up.
+                    logger.warn('Provider cleanup failed', 'AIService', {
+                        provider: provider.name,
+                        error: errorMessage(error),
+                    });
                 }
             }
         }

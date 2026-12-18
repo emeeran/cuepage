@@ -4,7 +4,7 @@ import { MESSAGES } from '../constants/index';
 import type { AIRequestOptions } from '../types';
 import type { GeminiRequestBody, GeminiResponse } from '../types/api-responses';
 import type { ProviderModelEntry } from '../constants/index';
-import { formatQuotaError } from './error-utils';
+import type { HttpErrorCopy } from './error-utils';
 
 /**
  * Google Gemini AI provider implementation
@@ -12,12 +12,12 @@ import { formatQuotaError } from './error-utils';
 
 export class GeminiProvider extends BaseAIProvider {
     readonly name = 'Google Gemini';
+    protected readonly httpErrorCopy: HttpErrorCopy = { keysUrl: 'aistudio.google.com/apikey' };
 
     constructor(apiKey: string, model?: string, timeout?: number) {
         super(apiKey, model ?? AI_MODELS.GEMINI, timeout);
     }
 
-    // eslint-disable-next-line complexity, max-lines-per-function
     async process(prompt: string, options?: AIRequestOptions): Promise<string> {
         try {
             if (!this.apiKey || this.apiKey.trim().length === 0) {
@@ -35,35 +35,7 @@ export class GeminiProvider extends BaseAIProvider {
                 options,
             );
 
-            // Handle specific Gemini errors with better messages
-            if (response.status === 400) {
-                const errorData = (await this.safeJsonParse(response)) as any;
-                const errorMessage = this.sanitizeRemoteMessage(errorData?.error?.message) || 'Bad request';
-                throw new Error(`Gemini API error: ${errorMessage}. Try checking the model configuration.`);
-            }
-
-            if (response.status === 401) {
-                throw new Error(MESSAGES.ERRORS.GEMINI_INVALID_KEY);
-            }
-
-            if (response.status === 403) {
-                const errorData = (await this.safeJsonParse(response)) as any;
-                const errorMessage = this.sanitizeRemoteMessage(errorData?.error?.message);
-                if (errorMessage.toLowerCase().includes('quota') || errorMessage.toLowerCase().includes('billing')) {
-                    throw new Error(formatQuotaError(errorMessage, 'Gemini'));
-                }
-                throw new Error('Gemini API access denied. Please verify your API key has access to this model.');
-            }
-
-            if (response.status === 429) {
-                const errorData = (await this.safeJsonParse(response)) as any;
-                const errorMessage = this.sanitizeRemoteMessage(errorData?.error?.message || errorData?.message);
-                throw new Error(formatQuotaError(errorMessage, 'Gemini'));
-            }
-
-            if (!response.ok) {
-                await this.handleAPIError(response);
-            }
+            await this.handleAPIError(response);
 
             const data = (await response.json()) as GeminiResponse;
 
@@ -94,7 +66,7 @@ export class GeminiProvider extends BaseAIProvider {
             if (error instanceof Error) {
                 throw error;
             }
-            throw new Error(`Gemini processing failed: ${error}`);
+            throw new Error(`Gemini processing failed: ${error}`, { cause: error });
         }
     }
 
@@ -141,7 +113,7 @@ export class GeminiProvider extends BaseAIProvider {
                         String(name).toLowerCase() === currentModelName &&
                         (typeof m === 'string' ? false : Boolean(m.supportsAudioVideo))
                     );
-                }) || /^gemini-(1\.5|2\.\d|flash|pro)/.test(currentModelName);
+                }) || /^gemini-\d+(\.\d+)?-(flash|pro)/.test(currentModelName);
 
             const videoConfig: GeminiRequestBody & {
                 systemInstruction: { parts: Array<{ text: string }> };

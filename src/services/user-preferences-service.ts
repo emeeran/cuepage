@@ -1,4 +1,5 @@
 import { OutputFormat, PerformanceMode } from '../types';
+import { errorMessage, logger } from './logger';
 
 /**
  * User preferences service for storing and managing user-specific settings
@@ -114,8 +115,10 @@ export class UserPreferencesService {
                 }
                 return { ...this.DEFAULT_PREFERENCES, ...parsed };
             }
-        } catch {
-            // Ignore error
+        } catch (error) {
+            logger.warn('Could not read saved preferences — using defaults', 'Preferences', {
+                error: errorMessage(error),
+            });
         }
         return { ...this.DEFAULT_PREFERENCES };
     }
@@ -126,8 +129,8 @@ export class UserPreferencesService {
     static savePreferences(preferences: UserPreferences): void {
         try {
             localStorage.setItem(this.STORAGE_KEY, JSON.stringify(preferences));
-        } catch {
-            // Ignore error
+        } catch (error) {
+            logger.warn('Could not save preferences', 'Preferences', { error: errorMessage(error) });
         }
     }
 
@@ -167,17 +170,13 @@ export class UserPreferencesService {
 
         if (settings.format) {
             preferences.lastFormat = settings.format;
-            if (!preferences.formatUsage) {
-                preferences.formatUsage = {} as Record<OutputFormat, number>;
-            }
+            preferences.formatUsage ??= {} as Record<OutputFormat, number>;
             preferences.formatUsage[settings.format] = (preferences.formatUsage[settings.format] ?? 0) + 1;
         }
 
         if (settings.provider) {
             preferences.lastProvider = settings.provider;
-            if (!preferences.providerUsage) {
-                preferences.providerUsage = {};
-            }
+            preferences.providerUsage ??= {};
             preferences.providerUsage[settings.provider] = (preferences.providerUsage[settings.provider] ?? 0) + 1;
         }
 
@@ -386,6 +385,7 @@ export class UserPreferencesService {
             this.savePreferences({ ...this.DEFAULT_PREFERENCES, ...preferences });
             return true;
         } catch (error) {
+            logger.warn('Preferences import failed', 'Preferences', { error: errorMessage(error) });
             return false;
         }
     }

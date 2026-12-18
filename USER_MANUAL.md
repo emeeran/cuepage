@@ -62,13 +62,13 @@ enable the plugin.
 3. **Choose output format** (see §6) and the AI provider. Expand **AI Configuration** to pick
    a model (🔄 refreshes the live list, ⭐ saves one as your default) and to add
    **User Instructions**.
-4. **Process** (or `Enter` / `Ctrl+Enter`).
+4. **Process** (or `Enter` / `Ctrl+Enter` — `Cmd+Enter` on macOS).
 5. Watch the stage checklist: 📡 Metadata → 📝 Transcript → 🧠 AI → 💾 Save. Each step lights
    up only when the pipeline actually reaches it, the label says what is happening
    ("Contacting AI providers…", "Trying Groq…"), and the timer counts up. **Cancel** stops
    the run for real — the in-flight request is aborted, not abandoned.
 6. **On success** the note is saved, the header shows how many videos were processed, and the
-   details line tells you who wrote it: `🧠 Generated with Groq · llama-3.3-70b`. If a provider
+   details line tells you who wrote it: `🧠 Generated with Groq · gpt-oss-120b`. If a provider
    failed on the way you'll also see `↩️ Fell back from: …`. Click a note name to open it, or
    use **Open** / **Copy Path**.
 7. **On failure** you get the error, a **🔄 Retry** button that re-runs **only the URLs that

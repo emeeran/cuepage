@@ -13,8 +13,6 @@ export const MESSAGES = {
             '(e.g., https://www.youtube.com/watch?v=VIDEO_ID)',
         MISSING_API_KEYS: 'No AI provider key configured. Add a key in settings or enable environment variables.',
         GEMINI_INVALID_KEY: 'Gemini API key is invalid or missing. Please check your key.',
-        GROQ_MODEL_NOT_FOUND:
-            'Groq API error: Model not found or you do not have access. ' + 'Please check your API key and model name.',
         FETCH_VIDEO_DATA: (status: number) => `Failed to fetch video metadata: ${status}`,
         SAVE_FILE: (message: string) => `Failed to save file: ${message}`,
         AI_PROCESSING: (message: string) => `AI processing failed: ${message}`,
@@ -29,19 +27,6 @@ export const MESSAGES = {
         TRANSCRIPT_UNAVAILABLE: 'Video transcript is not available. ' + 'This video may not have captions enabled.',
         VIDEO_PRIVATE: 'This video is private or unavailable. Please check the URL.',
         VIDEO_REGION_BLOCKED: 'This video is not available in your region.',
-        // Quota and billing errors
-        QUOTA_EXCEEDED: (provider: string) =>
-            `${provider} API quota exceeded. Please check your plan and billing details, or try again later.`,
-        RATE_LIMITED: (provider: string) => `${provider} API rate limit reached. Please wait a moment and try again.`,
-        BILLING_REQUIRED: (provider: string) => `${provider} requires a paid plan. Please check your billing settings.`,
-        CREDIT_EXHAUSTED: (provider: string) =>
-            `${provider} API credits exhausted. Please top up your account or upgrade your plan.`,
-        // Provider-specific guidance
-        PROVIDER_UNAVAILABLE: (provider: string) => `${provider} is currently unavailable. Try a different provider.`,
-        MODEL_ACCESS_DENIED: (model: string, provider: string) =>
-            `Access denied to model "${model}" on ${provider}. Check your API tier.`,
-        CONTEXT_TOO_LONG: (provider: string) =>
-            `Content too long for ${provider}. Try a shorter video or use a different format.`,
         CUSTOM_PROMPT_TOO_LONG: (format: string, length: number, max: number) =>
             `Custom prompt for "${format}" is ${length} characters — the maximum is ${max}. ` +
             'Shorten it or reset the template.',

@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, afterEach } from '@jest/globals';
-import { SecureConfigService } from '../../src/secure-config';
+import { LEGACY_KEY_METADATA_STORAGE_KEY, SecureConfigService } from '../../src/secure-config';
 import { YouTubePluginSettings } from '../../src/types';
 
 const ENV_VARS = [
@@ -129,7 +129,7 @@ const GROQ_KEY = `gsk_${'b'.repeat(48)}`;
 describe('SecureConfigService — key format validation', () => {
     it('accepts a well-formed key and returns the trimmed value for storage', () => {
         const svc = new SecureConfigService(baseSettings());
-        expect(svc.setApiKey('geminiApiKey', `  ${GEMINI_KEY}  `)).toBe(GEMINI_KEY);
+        expect(svc.setApiKey(`  ${GEMINI_KEY}  `)).toBe(GEMINI_KEY);
     });
 
     it.each([
@@ -142,26 +142,16 @@ describe('SecureConfigService — key format validation', () => {
         ['a'.repeat(12) + 'xxx' + 'a'.repeat(12), 'placeholder API key'],
     ])('rejects %j', (key, expected) => {
         const svc = new SecureConfigService(baseSettings());
-        expect(() => svc.setApiKey('groqApiKey', key as string)).toThrow(expected);
+        expect(() => svc.setApiKey(key as string)).toThrow(expected);
     });
 
-    it('treats an unknown provider field as opaque (no pattern to match)', () => {
+    it.each([
+        ['an opaque Ollama token', `ollama-${'c'.repeat(30)}`],
+        ['a key with no known prefix', `k${'d'.repeat(24)}`],
+        ['a key that looks like another provider', GROQ_KEY],
+    ])('never rejects %s for its prefix — that is a warning in keyFormatWarning, not a gate', (_label, key) => {
         const svc = new SecureConfigService(baseSettings());
-        const opaque = `ollama-${'c'.repeat(30)}`;
-        expect(svc.setApiKey('ollamaApiKey', opaque)).toBe(opaque);
-    });
-
-    it('accepts every provider field when only the length rules matter', () => {
-        const svc = new SecureConfigService(baseSettings());
-        for (const field of [
-            'geminiApiKey',
-            'groqApiKey',
-            'ollamaApiKey',
-            'huggingFaceApiKey',
-            'openRouterApiKey',
-        ] as const) {
-            expect(svc.setApiKey(field, `k${'d'.repeat(24)}`)).toBe(`k${'d'.repeat(24)}`);
-        }
+        expect(svc.setApiKey(key)).toBe(key);
     });
 });
 
@@ -197,7 +187,7 @@ describe('SecureConfigService — set / get / clear lifecycle', () => {
         const settings = baseSettings({ groqApiKey: '' });
         const svc = new SecureConfigService(settings);
 
-        settings.groqApiKey = svc.setApiKey('groqApiKey', `  ${GROQ_KEY}  `);
+        settings.groqApiKey = svc.setApiKey(`  ${GROQ_KEY}  `);
         expect(svc.getApiKey('groqApiKey')).toBe(GROQ_KEY);
         expect(svc.hasApiKey('groqApiKey')).toBe(true);
 
@@ -231,10 +221,10 @@ describe('SecureConfigService — set / get / clear lifecycle', () => {
         }
     });
 
-    it('round-trips obfuscateKey as identity (keys are stored in plaintext)', () => {
+    it('stores keys in plaintext: the write path returns the value unchanged', () => {
         const svc = new SecureConfigService(baseSettings());
         // The public write path returns the value unchanged.
-        expect(svc.setApiKey('geminiApiKey', GEMINI_KEY)).toBe(GEMINI_KEY);
+        expect(svc.setApiKey(GEMINI_KEY)).toBe(GEMINI_KEY);
     });
 });
 
@@ -297,5 +287,36 @@ describe('SecureConfigService — legacy XOR values', () => {
     it('refuses to guess for short values', () => {
         expect(SecureConfigService.isLikelyPlaintextKey('')).toBe(false);
         expect(SecureConfigService.isLikelyPlaintextKey('short')).toBe(false);
+    });
+});
+
+describe('SecureConfigService — legacy key-metadata cleanup', () => {
+    const LEGACY_META = JSON.stringify({
+        geminiApiKey: { lastModified: 1, isObfuscated: true, keyType: 'geminiApiKey' },
+    });
+
+    it('deletes the stale bookkeeping entry and leaves everything else alone', () => {
+        localStorage.setItem(LEGACY_KEY_METADATA_STORAGE_KEY, LEGACY_META);
+        localStorage.setItem('some-other-plugin', 'keep me');
+
+        SecureConfigService.removeLegacyKeyMetadata();
+
+        expect(localStorage.getItem(LEGACY_KEY_METADATA_STORAGE_KEY)).toBeNull();
+        expect(localStorage.getItem('some-other-plugin')).toBe('keep me');
+        localStorage.clear();
+    });
+
+    it('is a no-op when there is nothing to remove', () => {
+        expect(() => SecureConfigService.removeLegacyKeyMetadata()).not.toThrow();
+        expect(() => SecureConfigService.removeLegacyKeyMetadata()).not.toThrow();
+    });
+
+    it('never throws when storage is unavailable', () => {
+        const broken = {
+            removeItem: () => {
+                throw new DOMException('denied', 'SecurityError');
+            },
+        };
+        expect(() => SecureConfigService.removeLegacyKeyMetadata(broken)).not.toThrow();
     });
 });

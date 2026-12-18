@@ -1,4 +1,9 @@
 import 'jest-environment-jsdom';
+import { installObsidianDomShims } from './__mocks__/obsidian-dom';
+
+// Obsidian's DOM helpers (createEl, createDiv, addClass, empty, setText, …) so UI
+// code — modals, the settings tab — can run under jsdom. See obsidian-dom.ts.
+if (typeof window !== 'undefined') installObsidianDomShims(window);
 
 // Global test setup
 global.console = {

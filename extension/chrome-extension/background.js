@@ -1,5 +1,5 @@
 /**
- * YouTube to Note — background service worker v2.0.0 (keep in sync with manifest.json)
+ * YouTube to Note — background service worker v2.1.0 (keep in sync with manifest.json)
  *
  * Pure relay: it forwards "the user asked for a hand-off" to the content script,
  * which owns everything page-specific (it reads location.href itself). The worker

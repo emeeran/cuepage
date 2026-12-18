@@ -13,7 +13,7 @@ import { OpenRouterProvider } from '../../src/ai/openrouter';
 import { OllamaProvider } from '../../src/ai/ollama';
 import { OllamaCloudProvider } from '../../src/ai/ollama-cloud';
 import { HuggingFaceProvider } from '../../src/ai/huggingface';
-import { API_ENDPOINTS } from '../../src/ai/api';
+import { AI_MODELS, API_ENDPOINTS, PROVIDER_MODEL_OPTIONS } from '../../src/ai/api';
 import { REQUEST_TIMEOUT_MS } from '../../src/ai/error-utils';
 import type { AIRequestOptions } from '../../src/types';
 
@@ -161,7 +161,7 @@ describe('GeminiProvider', () => {
         await new GeminiProvider(KEY).process(PROMPT);
 
         const { url, init } = lastCall(fetchMock);
-        expect(url).toBe(`${API_ENDPOINTS.GEMINI_BASE}/gemini-2.5-flash:generateContent`);
+        expect(url).toBe(`${API_ENDPOINTS.GEMINI_BASE}/${AI_MODELS.GEMINI}:generateContent`);
         const body = JSON.parse(String(init.body)) as {
             contents: Array<{ parts: Array<{ text?: string; fileData?: unknown }> }>;
         };
@@ -181,6 +181,19 @@ describe('GeminiProvider', () => {
         const fileData = body.contents[0]?.parts.find(part => part.fileData)?.fileData;
         expect(fileData).toEqual({ fileUri: videoUrl, mimeType: 'video/mp4' });
     });
+
+    it.each(['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-9.1-pro'])(
+        'attaches the video for Gemini 3+ model %s (curated or not)',
+        async model => {
+            const videoUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+            await new GeminiProvider(KEY, model).process(`Analyze this YouTube video: ${videoUrl}`);
+
+            const body = JSON.parse(String(lastCall(fetchMock).init.body)) as {
+                contents: Array<{ parts: Array<{ fileData?: { fileUri: string } }> }>;
+            };
+            expect(body.contents[0]?.parts.some(part => part.fileData?.fileUri === videoUrl)).toBe(true);
+        },
+    );
 
     it('does not attach a video for a text-only model', async () => {
         await new GeminiProvider(KEY, 'text-only-model').process(
@@ -207,7 +220,9 @@ describe('GeminiProvider', () => {
     it('maps a 429 quota response to a quota error', async () => {
         fetchMock.mockResolvedValueOnce(jsonResponse(429, { error: { message: 'free tier quota exhausted' } }));
 
-        await expect(new GeminiProvider(KEY).process(PROMPT)).rejects.toThrow('free tier quota exhausted');
+        await expect(new GeminiProvider(KEY).process(PROMPT)).rejects.toThrow(
+            'Google Gemini: Free tier quota exhausted',
+        );
     });
 
     it('does not leak a hostile server message into the thrown error', async () => {
@@ -278,7 +293,7 @@ describe('OpenRouterProvider', () => {
         fetchMock.mockResolvedValueOnce(jsonResponse(429, { error: { message: 'Rate limit exceeded: retry in 12s' } }));
 
         await expect(new OpenRouterProvider(KEY).process(PROMPT)).rejects.toThrow(
-            'OpenRouter rate limit reached. Retry in 12s.',
+            'OpenRouter: Rate limit reached. Retry in 12s.',
         );
     });
 });
@@ -442,5 +457,41 @@ describe('provider model lists', () => {
     it('maps a non-ok model-list response to an error carrying the status', async () => {
         stubFetch(() => jsonResponse(403, { error: { message: 'denied' } }));
         await expect(new OpenRouterProvider(KEY).listModels()).rejects.toThrow('OpenRouter models request failed: 403');
+    });
+});
+
+describe('model catalog', () => {
+    const PROVIDER_FOR_DEFAULT: Record<keyof typeof AI_MODELS, string> = {
+        GEMINI: 'Google Gemini',
+        GROQ: 'Groq',
+        HUGGINGFACE: 'Hugging Face',
+        OPENROUTER: 'OpenRouter',
+        OLLAMA_CLOUD: 'Ollama Cloud',
+        OLLAMA_LOCAL: 'Ollama',
+    };
+
+    it.each(Object.entries(PROVIDER_FOR_DEFAULT))('the %s default is offered in its curated list', (key, provider) => {
+        const names = (PROVIDER_MODEL_OPTIONS[provider] ?? []).map(m => m.name);
+        expect(names).toContain(AI_MODELS[key as keyof typeof AI_MODELS]);
+    });
+
+    it('marks every curated Gemini model as video-capable, so the YouTube URL is attached', () => {
+        for (const entry of PROVIDER_MODEL_OPTIONS['Google Gemini'] ?? []) {
+            expect(entry.supportsAudioVideo).toBe(true);
+        }
+    });
+
+    it('never puts an OpenRouter-style `:free` id on a non-OpenRouter list', () => {
+        for (const [provider, entries] of Object.entries(PROVIDER_MODEL_OPTIONS)) {
+            if (provider === 'OpenRouter') continue;
+            for (const entry of entries) expect(entry.name).not.toMatch(/:free$/);
+        }
+    });
+
+    it('has no duplicate ids within a provider list', () => {
+        for (const entries of Object.values(PROVIDER_MODEL_OPTIONS)) {
+            const names = entries.map(m => m.name);
+            expect(new Set(names).size).toBe(names.length);
+        }
     });
 });

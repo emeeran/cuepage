@@ -11,6 +11,7 @@ import { flushPromises, delay } from '@tests/utils/test-helpers';
 
 // Mock dependencies
 jest.mock('../../../src/services/logger', () => ({
+    ...jest.requireActual<typeof import('../../../src/services/logger')>('../../../src/services/logger'),
     logger: {
         debug: jest.fn(),
         info: jest.fn(),
@@ -295,7 +296,7 @@ describe('UrlHandler', () => {
         it('should read and validate URL from clipboard', async () => {
             (navigator.clipboard.readText as jest.Mock).mockResolvedValue(VALID_YOUTUBE_URLS.STANDARD);
 
-            await urlHandler.handleClipboardUrl();
+            await expect(urlHandler.handleClipboardUrl()).resolves.toBe(true);
 
             expect(mockOnUrlDetected).toHaveBeenCalledWith({
                 url: VALID_YOUTUBE_URLS.STANDARD,
@@ -306,7 +307,7 @@ describe('UrlHandler', () => {
         it('should ignore invalid URL in clipboard', async () => {
             (navigator.clipboard.readText as jest.Mock).mockResolvedValue(INVALID_YOUTUBE_URLS.NOT_URL);
 
-            await urlHandler.handleClipboardUrl();
+            await expect(urlHandler.handleClipboardUrl()).resolves.toBe(false);
 
             expect(mockOnUrlDetected).not.toHaveBeenCalled();
         });
@@ -314,14 +315,14 @@ describe('UrlHandler', () => {
         it('should handle clipboard read errors', async () => {
             (navigator.clipboard.readText as jest.Mock).mockRejectedValue(new Error('Clipboard denied'));
 
-            await expect(urlHandler.handleClipboardUrl()).resolves.not.toThrow();
+            await expect(urlHandler.handleClipboardUrl()).resolves.toBe(false);
             expect(mockOnUrlDetected).not.toHaveBeenCalled();
         });
 
         it('should handle empty clipboard', async () => {
             (navigator.clipboard.readText as jest.Mock).mockResolvedValue('');
 
-            await urlHandler.handleClipboardUrl();
+            await expect(urlHandler.handleClipboardUrl()).resolves.toBe(false);
 
             expect(mockOnUrlDetected).not.toHaveBeenCalled();
         });

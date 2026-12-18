@@ -115,8 +115,9 @@ extension/chrome-extension/
   `https://www.youtube.com/watch?v=ID` URL for consistency: the plugin accepts every one
   of those shapes already, and a canonical watch link means the same URL is handed off
   wherever the video was playing.
-- The playback timestamp (`t`, or `start` on embeds) is preserved; all other parameters are
-  dropped.
+- The current playback position is carried as `t` (read from the player's `<video>`; skipped
+  during ads and on live streams, where the URL's own `t`/`start` is used instead). All
+  other parameters are dropped.
 - Hand-off uses a top-level `obsidian://` navigation. Chrome increasingly blocks protocol
   navigations started from a subframe, which is why the old hidden-iframe trick was
   dropped.

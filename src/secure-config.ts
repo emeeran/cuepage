@@ -1,4 +1,5 @@
 import { YouTubePluginSettings } from './types';
+import { logger } from './services/logger';
 
 /**
  * Secure configuration service for API key management
@@ -20,6 +21,8 @@ const SECURITY_VERSION = '1.0.0';
 const OBFUSCATION_KEY_PREFIX = 'ytc_sec_';
 const MIN_API_KEY_LENGTH = 20;
 const MAX_API_KEY_LENGTH = 400;
+/** localStorage key older versions wrote API-key bookkeeping under. */
+export const LEGACY_KEY_METADATA_STORAGE_KEY = 'ytc_api_keys_meta';
 
 /**
  * API key field names in settings
@@ -27,33 +30,11 @@ const MAX_API_KEY_LENGTH = 400;
 export type ApiKeyName = 'geminiApiKey' | 'groqApiKey' | 'ollamaApiKey' | 'huggingFaceApiKey' | 'openRouterApiKey';
 
 /**
- * Result of security validation
+ * Recovers API keys that older plugin versions stored XOR-obfuscated. New
+ * keys are always written in plaintext (see file header); this exists only to
+ * read — and, via {@link SecureConfigService.migrateApiKeys}, migrate — old ones.
  */
-export interface SecurityValidationResult {
-    isValid: boolean;
-    warnings: string[];
-    errors: string[];
-    suggestions: string[];
-}
-
-/**
- * API key metadata for tracking
- */
-interface APIKeyMetadata {
-    lastModified: number;
-    lastRotated?: number;
-    isObfuscated: boolean;
-    keyType: string;
-}
-
-/**
- * Secure storage for API keys with obfuscation
- * Note: This provides basic obfuscation, not true encryption.
- * For production use, consider using Obsidian's DataCore with encryption.
- */
-class SecureKeyStorage {
-    private storageKey = 'ytc_api_keys_meta';
-
+class LegacyKeyDeobfuscator {
     /**
      * Generate device-specific obfuscation key
      * Creates a unique key based on device/browser characteristics
@@ -66,6 +47,7 @@ class SecureKeyStorage {
             screen.width.toString(),
             screen.height.toString(),
             // Add vault-specific factor if available
+            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- '' must fall back too
             (window as any).app?.vault?.adapter?.basePath || 'default',
         ];
 
@@ -79,19 +61,6 @@ class SecureKeyStorage {
         }
 
         return OBFUSCATION_KEY_PREFIX + Math.abs(hash).toString(16);
-    }
-
-    /**
-     * Obfuscate API key.
-     *
-     * This is now an identity function: keys are intentionally stored in
-     * plaintext (see file header). The method is retained only so that
-     * `setApiKey` can keep its existing call shape. The XOR routine below is
-     * intentionally NOT used for new writes — `deobfuscateKey` still exists
-     * solely to recover values written by older plugin versions.
-     */
-    obfuscateKey(apiKey: string): string {
-        return apiKey;
     }
 
     /**
@@ -130,78 +99,18 @@ class SecureKeyStorage {
         }
         return bytes;
     }
-
-    /**
-     * Store key metadata for tracking
-     */
-    storeMetadata(keyId: string, keyType: string): void {
-        const meta: APIKeyMetadata = {
-            lastModified: Date.now(),
-            isObfuscated: true,
-            keyType,
-        };
-
-        try {
-            const stored = this.getAllMetadata();
-            stored[keyId] = meta;
-            localStorage.setItem(this.storageKey, JSON.stringify(stored));
-        } catch (e) {
-            console.warn('Failed to store key metadata:', e);
-        }
-    }
-
-    /**
-     * Get all stored metadata
-     */
-    getAllMetadata(): Record<string, APIKeyMetadata> {
-        try {
-            const stored = localStorage.getItem(this.storageKey);
-            return stored ? JSON.parse(stored) : {};
-        } catch {
-            return {};
-        }
-    }
-
-    /**
-     * Clear metadata for a specific key
-     */
-    clearMetadata(keyId: string): void {
-        try {
-            const stored = this.getAllMetadata();
-            delete stored[keyId];
-            localStorage.setItem(this.storageKey, JSON.stringify(stored));
-        } catch (e) {
-            console.warn('Failed to clear key metadata:', e);
-        }
-    }
-
-    /**
-     * Clear all metadata
-     */
-    clearAllMetadata(): void {
-        try {
-            localStorage.removeItem(this.storageKey);
-        } catch (e) {
-            console.warn('Failed to clear all metadata:', e);
-        }
-    }
 }
 
 /**
- * API Key validator with pattern matching for known providers
+ * API key shape checks and display masking
  */
 class APIKeyValidator {
-    // Common API key patterns (simplified for validation)
-    private static readonly PATTERNS = {
-        gemini: /^AIza[A-Za-z0-9_-]{35}$/, // Gemini API keys
-        groq: /^gsk_[A-Za-z0-9_-]{48,52}$/, // Groq API keys
-        openai: /^sk-[A-Za-z0-9_-]{48,}$/, // OpenAI-compatible (for reference)
-    };
-
     /**
-     * Validate API key format
+     * Validate an API key's shape: non-empty, plausible length, not a
+     * placeholder. Provider prefixes are checked (as warnings, never blocking)
+     * by `ValidationUtils.keyFormatWarning`.
      */
-    validateKeyFormat(keyType: string, apiKey: string): { valid: boolean; message?: string } {
+    validateKeyFormat(apiKey: string): { valid: boolean; message?: string } {
         if (!apiKey || apiKey.trim().length === 0) {
             return { valid: false, message: 'API key is empty' };
         }
@@ -238,15 +147,6 @@ class APIKeyValidator {
             }
         }
 
-        // Provider-specific validation (soft validation)
-        const pattern = APIKeyValidator.PATTERNS[keyType as keyof typeof APIKeyValidator.PATTERNS];
-        if (pattern && !pattern.test(trimmedKey)) {
-            return {
-                valid: false,
-                message: `${keyType.toUpperCase()} API key format doesn't match expected pattern. This may be okay if the format has changed.`,
-            };
-        }
-
         return { valid: true };
     }
 
@@ -262,18 +162,11 @@ class APIKeyValidator {
 
         return `${prefix}${'*'.repeat(maskedLength)}${suffix}`;
     }
-
-    /**
-     * Check if key is already masked
-     */
-    isMasked(apiKey: string): boolean {
-        return apiKey.includes('*') && apiKey.length >= 12;
-    }
 }
 
 export class SecureConfigService {
     private settings: YouTubePluginSettings;
-    private keyStorage = new SecureKeyStorage();
+    private legacyKeys = new LegacyKeyDeobfuscator();
     private validator = new APIKeyValidator();
 
     constructor(settings: YouTubePluginSettings) {
@@ -327,13 +220,28 @@ export class SecureConfigService {
         }
 
         // Otherwise attempt legacy de-obfuscation (values written by old versions).
-        const deobfuscated = this.keyStorage.deobfuscateKey(rawKey);
+        const deobfuscated = this.legacyKeys.deobfuscateKey(rawKey);
         if (deobfuscated && SecureConfigService.isLikelyPlaintextKey(deobfuscated)) {
             return deobfuscated;
         }
 
         // Unknown opaque value — return as-is rather than risk corrupting it.
         return rawKey;
+    }
+
+    /**
+     * Delete the localStorage entry older versions used for key bookkeeping
+     * (field names + timestamps, never key material). Nothing reads it any more.
+     * Idempotent; a storage error is logged, never thrown.
+     */
+    static removeLegacyKeyMetadata(storage: Pick<Storage, 'removeItem'> = localStorage): void {
+        try {
+            storage.removeItem(LEGACY_KEY_METADATA_STORAGE_KEY);
+        } catch (error) {
+            logger.warn('Could not remove legacy API-key metadata from localStorage', 'SecureConfig', {
+                error: error instanceof Error ? error.message : String(error),
+            });
+        }
     }
 
     /**
@@ -358,19 +266,18 @@ export class SecureConfigService {
     }
 
     /**
-     * Store an API key. Keys are kept in plaintext (see file header); this
-     * validates the format and returns the trimmed value for storage.
+     * Check a key the user is about to store and return the trimmed value; the
+     * caller writes it to settings, in plaintext (see file header). Throws on an
+     * empty, implausibly short/long or placeholder value.
      */
-    setApiKey(keyType: ApiKeyName, apiKey: string): string {
+    setApiKey(apiKey: string): string {
         const trimmedKey = apiKey.trim();
 
         // Validate before storing
-        const validation = this.validator.validateKeyFormat(keyType, trimmedKey);
+        const validation = this.validator.validateKeyFormat(trimmedKey);
         if (!validation.valid) {
             throw new Error(validation.message ?? 'Invalid API key format');
         }
-
-        this.keyStorage.storeMetadata(keyType, keyType);
 
         return trimmedKey;
     }
@@ -400,12 +307,7 @@ export class SecureConfigService {
      * Clear an API key securely
      */
     clearApiKey(keyType: ApiKeyName): void {
-        // Clear from storage
-        this.settings[keyType] = '' as any;
-        this.keyStorage.clearMetadata(keyType);
-
-        // Clear from any caches
-        this.clearKeyFromMemory(keyType);
+        this.settings[keyType] = '';
     }
 
     /**
@@ -423,16 +325,6 @@ export class SecureConfigService {
         for (const keyType of keyTypes) {
             this.clearApiKey(keyType);
         }
-
-        this.keyStorage.clearAllMetadata();
-    }
-
-    /**
-     * Clear key from runtime memory
-     */
-    private clearKeyFromMemory(keyType: ApiKeyName): void {
-        // Overwrite the key in settings to clear it from memory
-        (this.settings as any)[keyType] = '';
     }
 
     /**

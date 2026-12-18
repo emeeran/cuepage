@@ -1,7 +1,7 @@
+import type { HttpErrorCopy } from './error-utils';
 import { AI_MODELS } from '../constants/index';
 import { BaseAIProvider } from './base';
 import type { AIRequestOptions } from '../types';
-import { sanitizeRemoteMessage } from './error-utils';
 
 /**
  * Hugging Face Inference API provider implementation
@@ -10,44 +10,37 @@ import { sanitizeRemoteMessage } from './error-utils';
 
 const HUGGINGFACE_API_URL = 'https://router.huggingface.co/hf-inference/models';
 
-/**
- * Extract clean error message from HuggingFace API response.
- * The body is server-controlled, so it is sanitized before it can reach a
- * user-facing notice.
- */
-function formatHuggingFaceError(rawMessage: string): string {
-    const message = sanitizeRemoteMessage(rawMessage);
-    const retryMatch = message.match(/retry in ([\d.]+)/i) ?? message.match(/(\d+)\s*seconds?/i);
-    const retryInfo = retryMatch ? ` Retry in ${Math.ceil(parseFloat(retryMatch[1]!))}s.` : '';
-
-    if (message.toLowerCase().includes('rate limit')) {
-        return `Hugging Face rate limit reached.${retryInfo}`;
-    }
-
-    if (message.toLowerCase().includes('loading')) {
-        return 'Model is loading. Wait ~20s and try again.';
-    }
-
-    if (message.toLowerCase().includes('paused')) {
-        return 'Model endpoint is paused. Try a different model like Qwen/Qwen3-8B';
-    }
-
-    if (message.toLowerCase().includes('quota')) {
-        return `Hugging Face quota exceeded.${retryInfo}`;
-    }
-
-    return message || 'Hugging Face API error';
-}
-
 export class HuggingFaceProvider extends BaseAIProvider {
     readonly name = 'Hugging Face';
+    protected readonly httpErrorCopy: HttpErrorCopy = {
+        keysUrl: 'huggingface.co/settings/tokens',
+        billingUrl: 'huggingface.co/settings/billing',
+        // Hugging Face reports model state in the message, under several statuses.
+        any: ({ remoteMessage, body }) => {
+            const message = remoteMessage.toLowerCase();
+            const wait = Number((body as { estimated_time?: unknown } | null)?.estimated_time);
+            if (message.includes('loading') || Number.isFinite(wait)) {
+                return `Hugging Face: Model is loading. Wait ${Math.ceil(Number.isFinite(wait) ? wait : 20)}s and try again.`;
+            }
+            if (message.includes('router.huggingface.co')) {
+                return 'Hugging Face: The API endpoint has moved. Please update the plugin.';
+            }
+            if (message.includes('paused')) {
+                return 'Hugging Face: This model endpoint is paused. Try a different model, e.g. Qwen/Qwen3-8B.';
+            }
+            return undefined;
+        },
+        status: {
+            403: () => 'Hugging Face: Access denied. The model may be gated — accept its terms on huggingface.co.',
+            404: () => `Hugging Face: Model not found: ${this._model}. Check the name on huggingface.co.`,
+        },
+    };
 
     constructor(apiKey: string, model?: string, timeout?: number) {
         // Default to Qwen3-8B which is reliable on HuggingFace inference
         super(apiKey, model ?? AI_MODELS.HUGGINGFACE, timeout);
     }
 
-    // eslint-disable-next-line complexity, max-lines-per-function
     async process(prompt: string, options?: AIRequestOptions): Promise<string> {
         try {
             if (!this.apiKey || this.apiKey.trim().length === 0) {
@@ -71,56 +64,7 @@ export class HuggingFaceProvider extends BaseAIProvider {
                 options,
             );
 
-            // Check if response is HTML (error page) instead of JSON
-            const contentType = response.headers.get('content-type') ?? '';
-            if (contentType.includes('text/html')) {
-                if (response.status === 401) {
-                    throw new Error('Hugging Face API key is invalid or expired.');
-                }
-                throw new Error(`Hugging Face returned an error page (${response.status}). Check your API key.`);
-            }
-
-            if (response.status === 401) {
-                throw new Error('Hugging Face API key is invalid. Please check your token.');
-            }
-
-            if (response.status === 400) {
-                const errorData = (await this.safeJsonParse(response)) as any;
-                const errorMessage = errorData?.error || '';
-                throw new Error(formatHuggingFaceError(errorMessage));
-            }
-
-            if (response.status === 403) {
-                throw new Error('Hugging Face access denied. Accept model terms at huggingface.co');
-            }
-
-            if (response.status === 404) {
-                throw new Error(`Model not found: ${this._model}. Check the model name at huggingface.co`);
-            }
-
-            if (response.status === 429) {
-                const errorData = (await this.safeJsonParse(response)) as any;
-                const errorMessage = errorData?.error || '';
-                throw new Error(formatHuggingFaceError(errorMessage));
-            }
-
-            if (response.status === 503) {
-                const errorData = (await this.safeJsonParse(response)) as any;
-                const estimatedTime = errorData?.estimated_time || 20;
-                throw new Error(`Model is loading. Wait ${Math.ceil(estimatedTime)}s and try again.`);
-            }
-
-            if (!response.ok) {
-                const errorData = (await this.safeJsonParse(response)) as any;
-                const errorMsg = sanitizeRemoteMessage(errorData?.error || response.statusText);
-
-                // Check for redirect message
-                if (errorMsg.includes('router.huggingface.co')) {
-                    throw new Error('HuggingFace API endpoint changed. Please update the plugin.');
-                }
-
-                throw new Error(`Hugging Face error (${response.status}): ${errorMsg}`);
-            }
+            await this.handleAPIError(response);
 
             const data = await response.json();
             return this.extractContent(data);
@@ -129,11 +73,11 @@ export class HuggingFaceProvider extends BaseAIProvider {
                 // Only a caller cancellation reaches this branch as an abort —
                 // `fetchGeneration` already labelled its own timeouts.
                 if (error.name === 'TimeoutError' || error.name === 'AbortError') {
-                    throw new Error('Request cancelled.');
+                    throw new Error('Request cancelled.', { cause: error });
                 }
                 throw error;
             }
-            throw new Error(`Hugging Face processing failed: ${error}`);
+            throw new Error(`Hugging Face processing failed: ${error}`, { cause: error });
         }
     }
 

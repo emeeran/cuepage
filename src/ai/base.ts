@@ -3,8 +3,9 @@ import {
     MODEL_LIST_TIMEOUT_MS,
     REQUEST_TIMEOUT_MS,
     createAbortSignal,
-    formatQuotaError,
-    formatHttpError,
+    describeHttpFailure,
+    extractRemoteMessage,
+    HttpErrorCopy,
     isTimeoutAbort,
     sanitizeRemoteMessage,
 } from './error-utils';
@@ -152,6 +153,7 @@ export abstract class BaseAIProvider implements AIProvider {
             if (isTimeoutAbort(error) && options?.signal?.aborted !== true) {
                 throw new Error(
                     `${this.name}: request timed out after ${timeoutMs}ms. Try again or use a shorter video.`,
+                    { cause: error },
                 );
             }
             throw error;
@@ -185,7 +187,7 @@ export abstract class BaseAIProvider implements AIProvider {
             const reason = isTimeoutAbort(error)
                 ? `timed out after ${timeoutMs}ms`
                 : this.describeRequestFailure(error);
-            throw new Error(`${context}: ${reason}`);
+            throw new Error(`${context}: ${reason}`, { cause: error });
         }
     }
 
@@ -197,27 +199,25 @@ export abstract class BaseAIProvider implements AIProvider {
     }
 
     /**
-     * Handle API errors consistently using shared formatting utilities
+     * What this provider adds to the shared HTTP-error rules (key / billing
+     * links, provider-specific statuses). See `describeHttpFailure`.
      */
-    protected async handleAPIError(response: Response): Promise<never> {
-        const status = response.status;
+    protected readonly httpErrorCopy: HttpErrorCopy = {};
 
-        // Auth errors — no body needed
-        if (status === 401 || status === 403) {
-            throw new Error(formatHttpError(status, this.name));
-        }
-
-        // Quota/rate limit — parse body for details
-        if (status === 429) {
-            const errorData = await this.safeJsonParse(response);
-            const rawMessage = (errorData as Record<string, unknown>)?.error
-                ? String(((errorData as Record<string, unknown>).error as Record<string, unknown>)?.message ?? '')
-                : String((errorData as Record<string, unknown>)?.message ?? '');
-            throw new Error(formatQuotaError(this.sanitizeRemoteMessage(rawMessage), this.name));
-        }
-
-        // All other errors
-        throw new Error(formatHttpError(status, this.name));
+    /**
+     * Turn a non-2xx response into the one user-facing Error every provider
+     * throws. A no-op for an OK response, so callers can simply
+     * `await this.handleAPIError(response)` after every request.
+     */
+    protected async handleAPIError(response: Response): Promise<void> {
+        if (response.ok) return;
+        const body = await this.safeJsonParse(response);
+        throw new Error(
+            describeHttpFailure(
+                { provider: this.name, status: response.status, remoteMessage: extractRemoteMessage(body), body },
+                this.httpErrorCopy,
+            ),
+        );
     }
 
     /**

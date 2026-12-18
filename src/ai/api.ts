@@ -20,13 +20,19 @@ export const API_ENDPOINTS = {
 /**
  * Optimal default model per provider.
  * These are chosen for the best balance of quality, speed, and cost for note generation.
+ *
+ * Verified against each provider's live catalog / deprecations page on 2026-12-17.
+ * Providers retire IDs often; when one starts failing, check the provider's deprecations
+ * page and update this table plus PROVIDER_MODEL_OPTIONS below.
  */
 export const AI_MODELS = {
-    GEMINI: 'gemini-2.5-flash',
-    GROQ: 'llama-3.3-70b-versatile',
+    // Google's own replacement for gemini-2.5-flash (shut down 2026-12-01).
+    GEMINI: 'gemini-3.5-flash-lite',
+    // llama-3.3-70b-versatile was shut down 2026-08-16; this is Groq's named replacement.
+    GROQ: 'openai/gpt-oss-120b',
     HUGGINGFACE: 'Qwen/Qwen3-8B',
-    OPENROUTER: 'google/gemini-2.5-flash-preview-05-20',
-    OLLAMA_CLOUD: 'deepseek-v3.2',
+    OPENROUTER: 'google/gemini-3.5-flash',
+    OLLAMA_CLOUD: 'deepseek-v4.1-flash',
     OLLAMA_LOCAL: 'qwen3:14b',
 } as const;
 
@@ -43,51 +49,23 @@ export type ProviderModelEntry = {
  */
 export const PROVIDER_MODEL_OPTIONS: Record<string, ProviderModelEntry[]> = {
     'Google Gemini': [
-        // Gemini 2.5 Flash — Best price/performance (RECOMMENDED)
-        { name: 'gemini-2.5-flash', supportsAudioVideo: true },
-        { name: 'gemini-2.5-flash-preview-05-20', supportsAudioVideo: true },
-        { name: 'gemini-2.5-flash-lite-preview-06-17', supportsAudioVideo: true },
-        { name: 'gemini-2.5-flash-exp:free', supportsAudioVideo: true, free: true },
+        // Every Gemini entry accepts the YouTube URL as a native video part (fileData).
+        // Gemini 3.5 Flash-Lite — Google's recommended default for new projects (RECOMMENDED)
+        { name: 'gemini-3.5-flash-lite', supportsAudioVideo: true },
 
-        // Gemini 2.5 Pro — Highest quality
-        { name: 'gemini-2.5-pro', supportsAudioVideo: true },
-        { name: 'gemini-2.5-pro-preview-06-05', supportsAudioVideo: true },
+        // Higher-quality Flash tiers
+        { name: 'gemini-3.8-flash', supportsAudioVideo: true },
+        { name: 'gemini-3.6-flash', supportsAudioVideo: true },
 
-        // Gemini 2.0 Flash — Fast and capable
-        { name: 'gemini-2.0-flash', supportsAudioVideo: true },
-        { name: 'gemini-2.0-flash-lite', supportsAudioVideo: true },
-        { name: 'gemini-2.0-flash-thinking-exp:free', supportsAudioVideo: true, free: true },
-
-        // Gemini 2.0 Pro
-        { name: 'gemini-2.0-pro', supportsAudioVideo: true },
-
-        // Gemini 1.5 — Stable fallback
-        { name: 'gemini-1.5-pro', supportsAudioVideo: true },
-        { name: 'gemini-1.5-flash', supportsAudioVideo: true },
+        // Lighter / cheaper
+        { name: 'gemini-3.1-flash-lite', supportsAudioVideo: true },
+        { name: 'gemini-2.5-flash-lite', supportsAudioVideo: true },
     ],
 
     Groq: [
-        // Llama 3.3 — Latest and best on Groq (RECOMMENDED)
-        { name: 'llama-3.3-70b-versatile' },
-        { name: 'llama-3.3-8b-instant' },
-
-        // Llama 3.1 — Strong alternative
-        { name: 'llama-3.1-70b-versatile' },
-        { name: 'llama-3.1-8b-instant' },
-
-        // DeepSeek R1 — Reasoning
-        { name: 'deepseek-r1-distill-llama-70b' },
-        { name: 'deepseek-r1-distill-qwen-32b' },
-
-        // Qwen — Multilingual + code
-        { name: 'qwen-2.5-32b' },
-        { name: 'qwen-2.5-coder-32b' },
-
-        // Mixtral — Long context
-        { name: 'mixtral-8x7b-32768' },
-
-        // Gemma
-        { name: 'gemma2-9b-it' },
+        // GPT-OSS — Groq's production text models (RECOMMENDED)
+        { name: 'openai/gpt-oss-120b' },
+        { name: 'openai/gpt-oss-20b' },
     ],
 
     Ollama: [
@@ -149,28 +127,18 @@ export const PROVIDER_MODEL_OPTIONS: Record<string, ProviderModelEntry[]> = {
     ],
 
     'Ollama Cloud': [
-        // DeepSeek v3.2 — Best on cloud (RECOMMENDED)
-        { name: 'deepseek-v3.2' },
-        { name: 'deepseek-v3.2:70b' },
-        { name: 'deepseek-v3.2:32b' },
-        { name: 'deepseek-v3.2:coder' },
+        // DeepSeek v4.1 Flash — Best on cloud (RECOMMENDED)
+        { name: 'deepseek-v4.1-flash' },
 
-        // DeepSeek R1
-        { name: 'deepseek-r1:70b' },
-        { name: 'deepseek-r1:32b' },
+        // GPT-OSS
+        { name: 'gpt-oss:120b' },
+        { name: 'gpt-oss:20b' },
 
-        // Qwen 3 — Cloud optimized
-        { name: 'qwen3-coder:480b-cloud' },
-        { name: 'qwen3:32b' },
-        { name: 'qwen3:14b' },
-
-        // Llama 3.2
-        { name: 'llama3.2-vision:90b' },
-        { name: 'llama3.2' },
-
-        // Mixtral
-        { name: 'mixtral:8x22b' },
-        { name: 'mixtral:8x7b' },
+        // Other strong cloud models
+        { name: 'kimi-k3' },
+        { name: 'glm-5.4' },
+        { name: 'mistral-large-4' },
+        { name: 'gemma4:31b' },
     ],
 
     'Hugging Face': [
@@ -199,41 +167,28 @@ export const PROVIDER_MODEL_OPTIONS: Record<string, ProviderModelEntry[]> = {
     ],
 
     OpenRouter: [
-        // Gemini 2.5 Flash — Best value on OpenRouter (RECOMMENDED)
-        { name: 'google/gemini-2.5-flash-preview-05-20', supportsAudioVideo: true },
-        { name: 'google/gemini-2.5-pro-exp:free', supportsAudioVideo: true, free: true },
-        { name: 'google/gemini-2.5-flash-exp:free', supportsAudioVideo: true, free: true },
+        // Gemini Flash — Best value on OpenRouter (RECOMMENDED)
+        { name: 'google/gemini-3.5-flash', supportsAudioVideo: true },
+        { name: 'google/gemini-3.7-flash', supportsAudioVideo: true },
+        { name: 'google/gemini-3.5-flash-lite', supportsAudioVideo: true },
 
-        // Claude 3.5 — Premium quality
-        { name: 'anthropic/claude-sonnet-4', supportsAudioVideo: true },
-        { name: 'anthropic/claude-3.5-sonnet', supportsAudioVideo: true },
-        { name: 'anthropic/claude-3.5-haiku', supportsAudioVideo: true },
+        // Claude — Premium quality
+        { name: 'anthropic/claude-sonnet-5', supportsAudioVideo: true },
+        { name: 'anthropic/claude-haiku-5.5', supportsAudioVideo: true },
 
-        // GPT-4o — OpenAI flagship
-        { name: 'openai/gpt-4o', supportsAudioVideo: true },
-        { name: 'openai/gpt-4o-mini', supportsAudioVideo: true },
+        // OpenAI
+        { name: 'openai/gpt-5-mini', supportsAudioVideo: true },
+        { name: 'openai/gpt-oss-120b' },
 
-        // Llama 3.3 — Open weights, strong performance
-        { name: 'meta-llama/llama-3.3-70b-instruct' },
-        { name: 'meta-llama/llama-3.2-90b-vision-instruct', supportsAudioVideo: true },
-        { name: 'meta-llama/llama-3.2-11b-vision-instruct', supportsAudioVideo: true },
-
-        // DeepSeek — Reasoning
-        { name: 'deepseek/deepseek-r1' },
+        // Open weights
         { name: 'deepseek/deepseek-chat' },
-
-        // Qwen — Multilingual + code
-        { name: 'qwen/qwen-2.5-72b-instruct' },
-        { name: 'qwen/qwq-32b-preview' },
-        { name: 'qwen/qwen-2-vl-72b-instruct', supportsAudioVideo: true },
-
-        // Mistral
-        { name: 'mistralai/mistral-large' },
+        { name: 'qwen/qwen3.6-27b' },
+        { name: 'meta-llama/llama-3.3-70b-instruct' },
+        { name: 'mistralai/mistral-large-2512' },
 
         // Free tier
-        { name: 'meta-llama/llama-3.1-8b-instruct:free', free: true },
-        { name: 'google/gemma-2-9b-it:free', free: true },
-        { name: 'qwen/qwen-2.5-7b-instruct:free', free: true },
+        { name: 'google/gemma-4-31b-it:free', free: true },
+        { name: 'z-ai/glm-5.3:free', free: true },
     ],
 };
 
@@ -266,8 +221,5 @@ export const API_LIMITS = {
 
 export const TIMEOUTS = {
     FILE_CREATION_WAIT: 300,
-    MODAL_DELAY: 100,
-    FALLBACK_MODAL_CHECK: 500,
-    FOCUS_DELAY: 150,
     REPAINT_DELAY: 50,
 } as const;

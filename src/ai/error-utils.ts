@@ -77,6 +77,115 @@ export function isTimeoutAbort(error: unknown): boolean {
 }
 
 /**
+ * ─── Provider HTTP failures → one user-facing message ────────────────────────
+ *
+ * Every provider funnels a non-2xx response through {@link describeHttpFailure}
+ * (via `BaseAIProvider.handleAPIError`). The shared rules give each status one
+ * consistent sentence; a provider adds only what is genuinely its own — a link
+ * to its key or billing page, a model-loading wait — as {@link HttpErrorCopy}.
+ * Server text is sanitized before it is read or embedded.
+ */
+
+/** What a provider adds on top of the shared rules. */
+export interface HttpErrorCopy {
+    /** Where the user manages keys, appended to auth failures (e.g. `openrouter.ai/keys`). */
+    keysUrl?: string;
+    /** Where the user adds credits / a plan, appended to 402s. */
+    billingUrl?: string;
+    /**
+     * Per-status overrides. Return a message to use it, or `undefined` to fall
+     * through to the shared rules. Overrides run before quota detection.
+     */
+    status?: Partial<Record<number, (failure: HttpFailure) => string | undefined>>;
+    /** Runs for every status before anything else (e.g. a known endpoint-moved message). */
+    any?: (failure: HttpFailure) => string | undefined;
+}
+
+/** A failed response, reduced to what the formatter needs. */
+export interface HttpFailure {
+    provider: string;
+    status: number;
+    /** Sanitized server message ('' when the body had none). */
+    remoteMessage: string;
+    /** Parsed JSON body, or null. For overrides that need a structured field. */
+    body: unknown;
+}
+
+/**
+ * Pull the human-readable message out of the error body shapes providers use:
+ * `{ error: { message } }` (OpenAI-style, Gemini), `{ error: "…" }` (Hugging
+ * Face, Ollama), `{ message }`, `{ detail }`. Sanitized; '' when none.
+ */
+export function extractRemoteMessage(body: unknown): string {
+    if (!body || typeof body !== 'object') return '';
+    const record = body as Record<string, unknown>;
+    const error = record.error;
+    const candidate =
+        (error && typeof error === 'object' ? (error as Record<string, unknown>).message : error) ??
+        record.message ??
+        record.detail;
+    return sanitizeRemoteMessage(candidate);
+}
+
+const QUOTA_PATTERN =
+    /quota|rate.?limit|too many requests|resource.?exhausted|free.?tier|limit: 0|requests per (minute|second)|tokens per (minute|second)|insufficient (credits|balance)|credits? (exhausted|exceeded)|billing/i;
+
+/** True when a server message is about usage limits, whatever status it came with. */
+export function isQuotaMessage(message: string): boolean {
+    return QUOTA_PATTERN.test(message);
+}
+
+const CREDITS_PATTERN = /insufficient (credits|balance)|credits? (exhausted|exceeded)|billing|payment required/i;
+
+/** `: <detail>` when the server said something, '' otherwise. */
+const detailOf = (failure: HttpFailure): string => (failure.remoteMessage ? `: ${failure.remoteMessage}` : '');
+
+/** Build the message for a failed provider response. */
+export function describeHttpFailure(failure: HttpFailure, copy: HttpErrorCopy = {}): string {
+    const { provider, status, remoteMessage } = failure;
+
+    const custom = copy.any?.(failure) ?? copy.status?.[status]?.(failure);
+    if (custom) return custom;
+
+    // A 401 is always the key and a 404 always the model, whatever the body says;
+    // everywhere else a usage-limit message wins over the status.
+    const readBody = status !== 401 && status !== 404;
+
+    const outOfCredits = (): string =>
+        `${provider}: Out of credits, or this model needs a paid plan.${
+            copy.billingUrl ? ` Add credits at ${copy.billingUrl}.` : ''
+        }`;
+    if (status === 402 || (readBody && CREDITS_PATTERN.test(remoteMessage))) {
+        return outOfCredits();
+    }
+
+    // Usage limits read the same wherever they surface (429, 403, even 400).
+    if (status === 429 || (readBody && isQuotaMessage(remoteMessage))) {
+        return formatQuotaError(remoteMessage, provider);
+    }
+
+    switch (status) {
+        case 400:
+            return `${provider}: Invalid request${detailOf(failure)}. Check the model configuration.`;
+        case 401:
+            return `${provider}: Invalid or expired API key. Check it in the plugin settings${
+                copy.keysUrl ? ` or at ${copy.keysUrl}` : ''
+            }.`;
+        case 403:
+            return `${provider}: Access denied. Your API key may not have access to this model.`;
+        case 404:
+            return `${provider}: Model not found. Check the model name.`;
+        case 500:
+        case 502:
+        case 503:
+        case 504:
+            return `${provider}: Service temporarily unavailable (HTTP ${status}). Try again shortly.`;
+        default:
+            return `${provider}: Request failed (HTTP ${status})${detailOf(failure)}.`;
+    }
+}
+
+/**
  * Extract retry time from error message
  */
 function extractRetryTime(message: string): string {
@@ -100,52 +209,28 @@ export function formatQuotaError(rawMessage: string, provider: string): string {
 
     // Free tier quota exhausted
     if (lowerMessage.includes('free tier') || lowerMessage.includes('free_tier') || lowerMessage.includes('limit: 0')) {
-        return `${provider} free tier quota exhausted.${retryInfo} Upgrade your plan or wait for quota reset.`;
+        return `${provider}: Free tier quota exhausted.${retryInfo} Upgrade your plan or wait for quota reset.`;
     }
 
     // Rate limiting (tokens per minute/second)
     if (lowerMessage.includes('tokens per minute') || lowerMessage.includes('tokens per second')) {
-        return `${provider} rate limit reached.${retryInfo} Try a shorter video or wait.`;
+        return `${provider}: Rate limit reached.${retryInfo} Try a shorter video or wait.`;
     }
 
     // Request rate limiting
     if (lowerMessage.includes('requests per minute') || lowerMessage.includes('requests per second')) {
-        return `${provider} request limit reached.${retryInfo}`;
+        return `${provider}: Request limit reached.${retryInfo}`;
     }
 
     // General quota exceeded
     if (lowerMessage.includes('quota exceeded') || lowerMessage.includes('quota')) {
-        return `${provider} API quota exceeded.${retryInfo} Check your usage.`;
+        return `${provider}: API quota exceeded.${retryInfo} Check your usage.`;
     }
 
     // Generic rate limit
     if (lowerMessage.includes('rate limit')) {
-        return `${provider} rate limit reached.${retryInfo} Wait a moment before retrying.`;
+        return `${provider}: Rate limit reached.${retryInfo} Wait a moment before retrying.`;
     }
 
-    return `${provider} API limit reached.${retryInfo}`;
-}
-
-/**
- * Format HTTP status errors consistently
- */
-export function formatHttpError(status: number, provider: string): string {
-    switch (status) {
-        case 400:
-            return `${provider}: Invalid request. Check model configuration.`;
-        case 401:
-            return `${provider}: Invalid API key. Check your credentials.`;
-        case 403:
-            return `${provider}: Access denied. Check your API key permissions.`;
-        case 404:
-            return `${provider}: Model not found. Check the model name.`;
-        case 429:
-            return `${provider}: Rate limit exceeded. Wait before retrying.`;
-        case 500:
-        case 502:
-        case 503:
-            return `${provider}: Service temporarily unavailable. Try again.`;
-        default:
-            return `${provider}: HTTP error ${status}.`;
-    }
+    return `${provider}: API limit reached.${retryInfo}`;
 }

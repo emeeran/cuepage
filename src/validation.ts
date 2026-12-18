@@ -152,21 +152,6 @@ export class ValidationUtils {
     }
 
     /**
-     * Validate API key format for the two providers with well-known prefixes.
-     * The prefix table it reads is the same one the settings-level format check
-     * ({@link keyFormatWarning}) uses, so the two cannot drift apart.
-     */
-    static isValidAPIKey(key: string, provider: 'gemini' | 'groq'): boolean {
-        if (!key || typeof key !== 'string') {
-            return false;
-        }
-
-        const field: ApiKeyField = provider === 'gemini' ? 'geminiApiKey' : 'groqApiKey';
-        const prefixes = this.KEY_FORMATS[field].prefixes ?? [];
-        return prefixes.some(prefix => key.startsWith(prefix)) && key.length > 10;
-    }
-
-    /**
      * Display label + accepted key prefixes per provider field.
      *
      * `prefixes: null` means the provider has no stable public prefix (Ollama

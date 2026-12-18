@@ -5,6 +5,12 @@ import { TIMEOUTS } from './constants/index';
 import { ValidationUtils } from './validation';
 import { App, TFile } from 'obsidian';
 
+/** Name used when a video title sanitises to nothing (e.g. "???"). */
+const FALLBACK_NOTE_NAME = 'Untitled YouTube note';
+
+/** Drop a trailing `.md` — only the extension, never a `.md` inside the name. */
+const withoutMdExtension = (filename: string): string => filename.replace(/\.md$/i, '');
+
 /**
  * File management service for Obsidian vault operations
  */
@@ -20,7 +26,10 @@ export class ObsidianFileService implements FileService {
             const filename = this.createSafeFilename(title);
             const normalizedBase = this.normalizePath(outputPath);
 
-            await this.ensureDirectoryExists(normalizedBase);
+            // A blank output path means the vault root, which always exists.
+            if (normalizedBase) {
+                await this.ensureDirectoryExists(normalizedBase);
+            }
 
             const dailyFolder = this.getDailyFolderPath(normalizedBase);
             await this.ensureDirectoryExists(dailyFolder);
@@ -30,7 +39,7 @@ export class ObsidianFileService implements FileService {
 
             return finalPath;
         } catch (error) {
-            throw new Error(MESSAGES.ERRORS.SAVE_FILE((error as Error).message));
+            throw new Error(MESSAGES.ERRORS.SAVE_FILE((error as Error).message), { cause: error });
         }
     }
 
@@ -52,16 +61,21 @@ export class ObsidianFileService implements FileService {
             const leaf = this.app.workspace.getLeaf(false);
             await leaf.openFile(currentFile);
         } catch (error) {
-            throw new Error(MESSAGES.ERRORS.COULD_NOT_OPEN((error as Error).message));
+            throw new Error(MESSAGES.ERRORS.COULD_NOT_OPEN((error as Error).message), { cause: error });
         }
     }
 
     /**
-     * Create a safe filename from title
+     * Create a safe filename from a video title. Leading dots are stripped (a
+     * dot-file is hidden: Obsidian would never show the note), as are trailing
+     * dots/spaces (invalid on Windows); a title with nothing usable left gets a
+     * visible fallback name instead of becoming `.md`.
      */
     private createSafeFilename(title: string): string {
-        const sanitized = ValidationUtils.sanitizeFilename(title);
-        return `${sanitized}.md`;
+        const sanitized = ValidationUtils.sanitizeFilename(title ?? '')
+            .replace(/^[.\s]+/, '')
+            .replace(/[.\s]+$/, '');
+        return `${sanitized || FALLBACK_NOTE_NAME}.md`;
     }
 
     /**
@@ -77,14 +91,15 @@ export class ObsidianFileService implements FileService {
                 return;
             }
             const detail = error instanceof Error ? error.message : String(error);
-            throw new Error(`Could not create folder "${outputPath}": ${detail}`);
+            throw new Error(`Could not create folder "${outputPath}": ${detail}`, { cause: error });
         }
     }
 
     private getDailyFolderPath(basePath: string): string {
         const trimmedBase = basePath.replace(/\/+$/, '');
-        const today = new Date().toISOString().split('T')[0];
-        return `${trimmedBase}/${today}`;
+        const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD (UTC)
+        // Never produce a `/`-rooted path: a blank base puts the dated folder at the vault root.
+        return trimmedBase ? `${trimmedBase}/${today}` : today;
     }
 
     /**
@@ -144,7 +159,7 @@ export class ObsidianFileService implements FileService {
             const pathParts = basePath.split('/');
             const filename = pathParts.pop();
             if (!filename) throw new Error('Invalid file path');
-            const nameWithoutExt = filename.replace('.md', '');
+            const nameWithoutExt = withoutMdExtension(filename);
             const newFilename = `${nameWithoutExt} (${counter}).md`;
             filePath = [...pathParts, newFilename].join('/');
             counter++;
@@ -164,7 +179,7 @@ export class ObsidianFileService implements FileService {
         const pathParts = originalPath.split('/');
         const filename = pathParts.pop();
         if (!filename) throw new Error('Invalid file path');
-        const nameWithoutExt = filename.replace('.md', '');
+        const nameWithoutExt = withoutMdExtension(filename);
 
         let counter = 1;
         let candidatePath: string;

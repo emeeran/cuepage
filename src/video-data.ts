@@ -212,7 +212,9 @@ export class YouTubeVideoService implements VideoDataService {
                     title: pageData.title ?? `YouTube Video (${videoId})`,
                     description: pageData.description,
                     duration: pageData.duration,
-                    thumbnail: `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`,
+                    // hqdefault exists for every video (and is what oEmbed returns);
+                    // maxresdefault only for 720p+ uploads — others get a grey 404 placeholder.
+                    thumbnail: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
                     channelName: pageData.channelName,
                     publishedAt: pageData.publishedAt,
                 };
@@ -256,6 +258,7 @@ export class YouTubeVideoService implements VideoDataService {
                 duration?: number;
                 publishedAt?: string;
             } = {
+                // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty title falls back too
                 title: data.title || 'Unknown Title',
                 thumbnail: data.thumbnail_url,
                 author_name: data.author_name,
@@ -279,12 +282,16 @@ export class YouTubeVideoService implements VideoDataService {
 
             // Handle different types of errors
             if (error instanceof DOMException && error.name === 'AbortError') {
-                throw new Error('Request timed out. Please check your internet connection and try again.');
+                throw new Error('Request timed out. Please check your internet connection and try again.', {
+                    cause: error,
+                });
             } else if (error instanceof TypeError) {
                 // Network error
-                throw new Error(MESSAGES.ERRORS.NETWORK_ERROR);
+                throw new Error(MESSAGES.ERRORS.NETWORK_ERROR, { cause: error });
             } else if (error instanceof Error && error.message.includes('JSON')) {
-                throw new Error('Failed to parse YouTube response. The service may be temporarily unavailable.');
+                throw new Error('Failed to parse YouTube response. The service may be temporarily unavailable.', {
+                    cause: error,
+                });
             }
             throw error; // Re-throw other errors
         }

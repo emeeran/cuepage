@@ -182,3 +182,6 @@ export class Logger {
 
 // Export singleton instance for easy usage
 export const logger = Logger.getInstance();
+
+/** The message of anything thrown — for log data, where `catch (error)` is `unknown`. */
+export const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));

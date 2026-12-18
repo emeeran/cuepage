@@ -567,6 +567,54 @@ export class MockVault {
  * App
  * ------------------------------------------------------------------ */
 
+/** A subscription handle, as Obsidian's `EventRef` (opaque to production code). */
+export interface MockEventRef {
+    name: string;
+    callback: (...data: unknown[]) => unknown;
+}
+
+/**
+ * The `Workspace` surface the plugin touches, with a working event hub:
+ * `on` subscribes and returns a ref, `off` / `offref` unsubscribe, and `trigger`
+ * really calls the listeners (Obsidian fires e.g. `css-change` on a theme
+ * switch). Every method is still a `jest.fn` for call assertions.
+ */
+export class MockWorkspace {
+    activeLeaf = null;
+    getLeaf = jest.fn();
+    splitActiveLeaf = jest.fn();
+    getActiveFile = jest.fn();
+    setActiveLeaf = jest.fn();
+
+    private listeners = new Map<string, Set<MockEventRef>>();
+
+    on = jest.fn((name: string, callback: (...data: unknown[]) => unknown): MockEventRef => {
+        const ref: MockEventRef = { name, callback };
+        if (!this.listeners.has(name)) this.listeners.set(name, new Set());
+        this.listeners.get(name)?.add(ref);
+        return ref;
+    });
+
+    off = jest.fn((name: string, callback: (...data: unknown[]) => unknown): void => {
+        for (const ref of this.listeners.get(name) ?? []) {
+            if (ref.callback === callback) this.listeners.get(name)?.delete(ref);
+        }
+    });
+
+    offref = jest.fn((ref: MockEventRef): void => {
+        this.listeners.get(ref?.name)?.delete(ref);
+    });
+
+    trigger = jest.fn((name: string, ...data: unknown[]): void => {
+        for (const ref of [...(this.listeners.get(name) ?? [])]) ref.callback(...data);
+    });
+
+    /** Test helper: how many listeners are subscribed to `name`. */
+    listenerCount(name: string): number {
+        return this.listeners.get(name)?.size ?? 0;
+    }
+}
+
 export class MockApp {
     plugins = {
         getPlugin: jest.fn(),
@@ -576,15 +624,7 @@ export class MockApp {
     adapter: MockFileSystemAdapter = this.vault.adapter;
     /** Unused by the plugin itself; kept for parity with the real `App`. */
     getConfig = jest.fn((_key: string): string | undefined => undefined);
-    workspace = {
-        activeLeaf: null,
-        getLeaf: jest.fn(),
-        splitActiveLeaf: jest.fn(),
-        getActiveFile: jest.fn(),
-        setActiveLeaf: jest.fn(),
-        trigger: jest.fn(),
-        on: jest.fn(),
-    };
+    workspace: MockWorkspace = new MockWorkspace();
     metadataCache = {
         on: jest.fn(),
         off: jest.fn(),
@@ -705,15 +745,72 @@ export const MockPlugin = Plugin;
  * UI primitives
  * ------------------------------------------------------------------ */
 
+/** A registered key binding, as Obsidian's `KeymapEventHandler`. */
+export interface MockKeymapHandler {
+    scope: MockScope;
+    modifiers: string[];
+    key: string | null;
+    func: (evt: KeyboardEvent, ctx: { modifiers: string; key: string; vkey: string }) => unknown;
+}
+
+/**
+ * Obsidian's `Scope`: records `register`ed bindings and lets a spec fire one.
+ * Modifiers are kept exactly as registered (`Mod` is NOT resolved to Ctrl/Cmd),
+ * so a spec asserts the platform-neutral binding production code asked for.
+ */
+export class MockScope {
+    keys: MockKeymapHandler[] = [];
+
+    constructor(public parent?: MockScope) {}
+
+    register = jest.fn(
+        (modifiers: string[] | null, key: string | null, func: MockKeymapHandler['func']): MockKeymapHandler => {
+            const handler: MockKeymapHandler = { scope: this, modifiers: modifiers ?? [], key, func };
+            this.keys.push(handler);
+            return handler;
+        },
+    );
+
+    unregister = jest.fn((handler: MockKeymapHandler): void => {
+        this.keys = this.keys.filter(h => h !== handler);
+    });
+
+    /** Test helper: the binding for exactly these modifiers (any order) + key (any case). */
+    find(modifiers: string[], key: string): MockKeymapHandler | undefined {
+        const wanted = [...modifiers].sort().join(',');
+        return this.keys.find(
+            h => [...h.modifiers].sort().join(',') === wanted && (h.key ?? '').toLowerCase() === key.toLowerCase(),
+        );
+    }
+
+    /**
+     * Test helper: fire the binding for `modifiers` + `key`, as Obsidian would on a
+     * keydown. Returns the handler's result (`false` = handled / default prevented),
+     * or `undefined` when nothing is bound.
+     */
+    trigger(modifiers: string[], key: string, init: KeyboardEventInit = {}): unknown {
+        const handler = this.find(modifiers, key);
+        if (!handler) return undefined;
+        const evt = new KeyboardEvent('keydown', { key, ...init });
+        return handler.func(evt, { modifiers: modifiers.join(','), key, vkey: key });
+    }
+}
+
+export const Scope = MockScope;
+
+/**
+ * Obsidian's `Modal`. `onOpen` / `onClose` are prototype methods (as in
+ * Obsidian), so a subclass's overrides run — instance fields here would shadow
+ * them. Each modal has its own `scope` for key bindings.
+ */
 export class MockModal {
     app: MockApp;
     containerEl: HTMLElement;
     modalEl: HTMLElement;
     contentEl: HTMLElement;
     titleEl: HTMLElement;
+    scope: MockScope = new MockScope();
     shouldRestoreSelection = true;
-    onOpen: () => void = () => {};
-    onClose: () => void = () => {};
 
     constructor(app?: MockApp) {
         this.app = app ?? new MockApp();
@@ -740,13 +837,55 @@ export class MockModal {
         this.containerEl.remove();
         this.onClose();
     }
+
+    onOpen(): void {
+        // Overridden by subclasses.
+    }
+
+    onClose(): void {
+        // Overridden by subclasses.
+    }
+
+    setTitle(title: string): this {
+        this.titleEl.textContent = title;
+        return this;
+    }
+
+    setContent(content: string | DocumentFragment): this {
+        this.contentEl.textContent = '';
+        if (typeof content === 'string') this.contentEl.textContent = content;
+        else this.contentEl.appendChild(content);
+        return this;
+    }
 }
 
 /** Back-compat alias for the original mock export. */
 export const Modal = MockModal;
 
+/**
+ * Obsidian's `PluginSettingTab`. `display` / `hide` are prototype methods so a
+ * subclass's overrides run (an instance-field `display` would shadow them), and
+ * the tab owns a `containerEl` the way the real one does.
+ */
 export class MockPluginSettingTab {
-    display = jest.fn();
+    app: MockApp;
+    plugin: unknown;
+    containerEl: HTMLElement;
+
+    constructor(app?: MockApp, plugin?: unknown) {
+        this.app = app ?? new MockApp();
+        this.plugin = plugin;
+        this.containerEl = document.createElement('div');
+        this.containerEl.className = 'vertical-tab-content';
+    }
+
+    display(): void {
+        // Overridden by subclasses.
+    }
+
+    hide(): void {
+        // Overridden by subclasses.
+    }
 }
 
 export const PluginSettingTab = MockPluginSettingTab;
@@ -826,46 +965,367 @@ export class MockNotice {
 
 export const Notice = MockNotice;
 
+/*
+ * Setting components. Each renders the real control into its container and
+ * wires `onChange` / `onClick` to the user event Obsidian listens to — never to
+ * `setValue`, which (as in Obsidian) does not fire `onChange`. A spec therefore
+ * drives them like a user: set `inputEl.value` + dispatch `input`, click the
+ * `toggleEl`, change the `selectEl`, click the `buttonEl`.
+ */
+
+type ChangeCallback<T> = (value: T) => unknown;
+
+function host(containerEl?: HTMLElement): HTMLElement {
+    return containerEl ?? document.createElement('div');
+}
+
 export class MockTextFieldComponent {
     inputEl: HTMLInputElement;
-    constructor() {
-        this.inputEl = document.createElement('input');
+    disabled = false;
+    private changeCallback?: ChangeCallback<string>;
+
+    constructor(containerEl?: HTMLElement) {
+        this.inputEl = host(containerEl).createEl('input', { type: 'text' });
+        this.inputEl.addEventListener('input', () => this.changeCallback?.(this.inputEl.value));
     }
-    setValue = jest.fn().mockReturnThis();
-    getValue = jest.fn().mockReturnValue('');
-    setPlaceholder = jest.fn().mockReturnThis();
-    onChange = jest.fn().mockReturnThis();
+
+    getValue(): string {
+        return this.inputEl.value;
+    }
+    setValue(value: string): this {
+        this.inputEl.value = value;
+        return this;
+    }
+    setPlaceholder(placeholder: string): this {
+        this.inputEl.placeholder = placeholder;
+        return this;
+    }
+    setDisabled(disabled: boolean): this {
+        this.disabled = disabled;
+        this.inputEl.disabled = disabled;
+        return this;
+    }
+    onChange(callback: ChangeCallback<string>): this {
+        this.changeCallback = callback;
+        return this;
+    }
 }
 
 export const TextComponent = MockTextFieldComponent;
 
+export class MockTextAreaComponent {
+    inputEl: HTMLTextAreaElement;
+    disabled = false;
+    private changeCallback?: ChangeCallback<string>;
+
+    constructor(containerEl?: HTMLElement) {
+        this.inputEl = host(containerEl).createEl('textarea');
+        this.inputEl.addEventListener('input', () => this.changeCallback?.(this.inputEl.value));
+    }
+
+    getValue(): string {
+        return this.inputEl.value;
+    }
+    setValue(value: string): this {
+        this.inputEl.value = value;
+        return this;
+    }
+    setPlaceholder(placeholder: string): this {
+        this.inputEl.placeholder = placeholder;
+        return this;
+    }
+    setDisabled(disabled: boolean): this {
+        this.disabled = disabled;
+        this.inputEl.disabled = disabled;
+        return this;
+    }
+    onChange(callback: ChangeCallback<string>): this {
+        this.changeCallback = callback;
+        return this;
+    }
+}
+
+export const TextAreaComponent = MockTextAreaComponent;
+
 export class MockButtonComponent {
     buttonEl: HTMLButtonElement;
-    constructor() {
-        this.buttonEl = document.createElement('button');
+    disabled = false;
+
+    constructor(containerEl?: HTMLElement) {
+        this.buttonEl = host(containerEl).createEl('button');
     }
-    setButtonText = jest.fn().mockReturnThis();
-    setDisabled = jest.fn().mockReturnThis();
-    setTooltip = jest.fn().mockReturnThis();
-    onClick = jest.fn().mockReturnThis();
-    setClass = jest.fn().mockReturnThis();
-    setCta = jest.fn().mockReturnThis();
+
+    setButtonText(text: string): this {
+        this.buttonEl.textContent = text;
+        return this;
+    }
+    setTooltip(tooltip: string): this {
+        this.buttonEl.setAttribute('aria-label', tooltip);
+        return this;
+    }
+    setIcon(icon: string): this {
+        this.buttonEl.setAttribute('data-icon', icon);
+        return this;
+    }
+    setClass(cls: string): this {
+        this.buttonEl.classList.add(cls);
+        return this;
+    }
+    setCta(): this {
+        this.buttonEl.classList.add('mod-cta');
+        return this;
+    }
+    setWarning(): this {
+        this.buttonEl.classList.add('mod-warning');
+        return this;
+    }
+    setDisabled(disabled: boolean): this {
+        this.disabled = disabled;
+        this.buttonEl.disabled = disabled;
+        return this;
+    }
+    onClick(callback: (evt: MouseEvent) => unknown): this {
+        this.buttonEl.addEventListener('click', evt => {
+            if (!this.disabled) callback(evt);
+        });
+        return this;
+    }
 }
 
 export const ButtonComponent = MockButtonComponent;
 
+export class MockExtraButtonComponent {
+    extraSettingsEl: HTMLElement;
+    disabled = false;
+
+    constructor(containerEl?: HTMLElement) {
+        this.extraSettingsEl = host(containerEl).createDiv('clickable-icon extra-setting-button');
+    }
+
+    setIcon(icon: string): this {
+        this.extraSettingsEl.setAttribute('data-icon', icon);
+        return this;
+    }
+    setTooltip(tooltip: string): this {
+        this.extraSettingsEl.setAttribute('aria-label', tooltip);
+        return this;
+    }
+    setDisabled(disabled: boolean): this {
+        this.disabled = disabled;
+        return this;
+    }
+    onClick(callback: () => unknown): this {
+        this.extraSettingsEl.addEventListener('click', () => {
+            if (!this.disabled) callback();
+        });
+        return this;
+    }
+}
+
+export const ExtraButtonComponent = MockExtraButtonComponent;
+
+/** Obsidian renders a toggle as a clickable `div.checkbox-container`; `is-enabled` marks "on". */
+export class MockToggleComponent {
+    toggleEl: HTMLElement;
+    disabled = false;
+    private value = false;
+    private changeCallback?: ChangeCallback<boolean>;
+
+    constructor(containerEl?: HTMLElement) {
+        this.toggleEl = host(containerEl).createDiv('checkbox-container');
+        this.toggleEl.addEventListener('click', () => {
+            if (this.disabled) return;
+            this.setValue(!this.value);
+            this.changeCallback?.(this.value);
+        });
+    }
+
+    getValue(): boolean {
+        return this.value;
+    }
+    setValue(on: boolean): this {
+        this.value = on;
+        this.toggleEl.classList.toggle('is-enabled', on);
+        return this;
+    }
+    setDisabled(disabled: boolean): this {
+        this.disabled = disabled;
+        return this;
+    }
+    setTooltip(tooltip: string): this {
+        this.toggleEl.setAttribute('aria-label', tooltip);
+        return this;
+    }
+    onChange(callback: ChangeCallback<boolean>): this {
+        this.changeCallback = callback;
+        return this;
+    }
+}
+
+export const ToggleComponent = MockToggleComponent;
+
+export class MockDropdownComponent {
+    selectEl: HTMLSelectElement;
+    disabled = false;
+    private changeCallback?: ChangeCallback<string>;
+
+    constructor(containerEl?: HTMLElement) {
+        this.selectEl = host(containerEl).createEl('select', { cls: 'dropdown' });
+        this.selectEl.addEventListener('change', () => this.changeCallback?.(this.selectEl.value));
+    }
+
+    addOption(value: string, display: string): this {
+        this.selectEl.createEl('option', { value, text: display });
+        return this;
+    }
+    addOptions(options: Record<string, string>): this {
+        Object.entries(options).forEach(([value, display]) => this.addOption(value, display));
+        return this;
+    }
+    getValue(): string {
+        return this.selectEl.value;
+    }
+    setValue(value: string): this {
+        this.selectEl.value = value;
+        return this;
+    }
+    setDisabled(disabled: boolean): this {
+        this.disabled = disabled;
+        this.selectEl.disabled = disabled;
+        return this;
+    }
+    onChange(callback: ChangeCallback<string>): this {
+        this.changeCallback = callback;
+        return this;
+    }
+}
+
+export const DropdownComponent = MockDropdownComponent;
+
+/** A range input; `onChange` fires on `change` (Obsidian's default, non-instant slider). */
+export class MockSliderComponent {
+    sliderEl: HTMLInputElement;
+    disabled = false;
+    private changeCallback?: ChangeCallback<number>;
+
+    constructor(containerEl?: HTMLElement) {
+        this.sliderEl = host(containerEl).createEl('input', { type: 'range', cls: 'slider' });
+        this.sliderEl.addEventListener('change', () => this.changeCallback?.(this.getValue()));
+    }
+
+    setLimits(min: number | null, max: number | null, step: number | 'any'): this {
+        if (min !== null) this.sliderEl.min = String(min);
+        if (max !== null) this.sliderEl.max = String(max);
+        this.sliderEl.step = String(step);
+        return this;
+    }
+    getValue(): number {
+        return Number(this.sliderEl.value);
+    }
+    setValue(value: number): this {
+        this.sliderEl.value = String(value);
+        return this;
+    }
+    setDynamicTooltip(): this {
+        return this;
+    }
+    setInstant(_instant: boolean): this {
+        return this;
+    }
+    setDisabled(disabled: boolean): this {
+        this.disabled = disabled;
+        this.sliderEl.disabled = disabled;
+        return this;
+    }
+    onChange(callback: ChangeCallback<number>): this {
+        this.changeCallback = callback;
+        return this;
+    }
+}
+
+export const SliderComponent = MockSliderComponent;
+
+/**
+ * Obsidian's `Setting`: renders `.setting-item` > (`.setting-item-info` >
+ * name + description) + `.setting-item-control` into its container, and each
+ * `add*` builds a live component in the control, hands it to the callback and
+ * returns the Setting (not the component) for chaining. `components` keeps
+ * them in order so a spec can reach one directly.
+ */
 export class MockSetting {
-    constructor(public containerEl?: HTMLElement) {}
-    setName = jest.fn().mockReturnThis();
-    setDesc = jest.fn().mockReturnThis();
-    setClass = jest.fn().mockReturnThis();
-    addText = jest.fn().mockReturnValue(new MockTextFieldComponent());
-    addButton = jest.fn().mockReturnValue(new MockButtonComponent());
-    addToggle = jest.fn().mockReturnThis();
-    addDropdown = jest.fn().mockReturnThis();
-    addSlider = jest.fn().mockReturnThis();
-    addExtraButton = jest.fn().mockReturnThis();
-    addTextArea = jest.fn().mockReturnThis();
+    settingEl: HTMLElement;
+    infoEl: HTMLElement;
+    nameEl: HTMLElement;
+    descEl: HTMLElement;
+    controlEl: HTMLElement;
+    components: unknown[] = [];
+
+    constructor(public containerEl: HTMLElement = document.createElement('div')) {
+        this.settingEl = containerEl.createDiv('setting-item');
+        this.infoEl = this.settingEl.createDiv('setting-item-info');
+        this.nameEl = this.infoEl.createDiv('setting-item-name');
+        this.descEl = this.infoEl.createDiv('setting-item-description');
+        this.controlEl = this.settingEl.createDiv('setting-item-control');
+    }
+
+    private static fill(el: HTMLElement, content: string | DocumentFragment): void {
+        el.textContent = '';
+        if (typeof content === 'string') el.textContent = content;
+        else el.appendChild(content);
+    }
+
+    setName(name: string | DocumentFragment): this {
+        MockSetting.fill(this.nameEl, name);
+        return this;
+    }
+    setDesc(desc: string | DocumentFragment): this {
+        MockSetting.fill(this.descEl, desc);
+        return this;
+    }
+    setClass(cls: string): this {
+        this.settingEl.classList.add(cls);
+        return this;
+    }
+    setHeading(): this {
+        this.settingEl.classList.add('setting-item-heading');
+        return this;
+    }
+    setTooltip(tooltip: string): this {
+        this.nameEl.setAttribute('aria-label', tooltip);
+        return this;
+    }
+    setDisabled(disabled: boolean): this {
+        this.settingEl.classList.toggle('is-disabled', disabled);
+        return this;
+    }
+
+    private add<C>(component: C, callback?: (component: C) => unknown): this {
+        this.components.push(component);
+        callback?.(component);
+        return this;
+    }
+
+    addText(cb?: (c: MockTextFieldComponent) => unknown): this {
+        return this.add(new MockTextFieldComponent(this.controlEl), cb);
+    }
+    addTextArea(cb?: (c: MockTextAreaComponent) => unknown): this {
+        return this.add(new MockTextAreaComponent(this.controlEl), cb);
+    }
+    addButton(cb?: (c: MockButtonComponent) => unknown): this {
+        return this.add(new MockButtonComponent(this.controlEl), cb);
+    }
+    addExtraButton(cb?: (c: MockExtraButtonComponent) => unknown): this {
+        return this.add(new MockExtraButtonComponent(this.controlEl), cb);
+    }
+    addToggle(cb?: (c: MockToggleComponent) => unknown): this {
+        return this.add(new MockToggleComponent(this.controlEl), cb);
+    }
+    addDropdown(cb?: (c: MockDropdownComponent) => unknown): this {
+        return this.add(new MockDropdownComponent(this.controlEl), cb);
+    }
+    addSlider(cb?: (c: MockSliderComponent) => unknown): this {
+        return this.add(new MockSliderComponent(this.controlEl), cb);
+    }
 }
 
 export const Setting = MockSetting;
@@ -878,32 +1338,6 @@ export class MockMomentFormatComponent {
 }
 
 export const MomentFormatComponent = MockMomentFormatComponent;
-
-export class MockToggleComponent {
-    toggleEl: HTMLInputElement;
-    constructor() {
-        this.toggleEl = document.createElement('input');
-        this.toggleEl.type = 'checkbox';
-    }
-    setValue = jest.fn().mockReturnThis();
-    getValue = jest.fn().mockReturnValue(false);
-    onChange = jest.fn().mockReturnThis();
-}
-
-export const ToggleComponent = MockToggleComponent;
-
-export class MockDropdownComponent {
-    selectEl: HTMLSelectElement;
-    constructor() {
-        this.selectEl = document.createElement('select');
-    }
-    addOption = jest.fn().mockReturnThis();
-    setValue = jest.fn().mockReturnThis();
-    getValue = jest.fn().mockReturnValue('');
-    onChange = jest.fn().mockReturnThis();
-}
-
-export const DropdownComponent = MockDropdownComponent;
 
 /* ------------------------------------------------------------------ *
  * Misc API surface
@@ -999,13 +1433,17 @@ export const moment = require('moment');
 const mockObsidian = {
     Notice: MockNotice,
     Modal: MockModal,
+    Scope: MockScope,
     Plugin,
     PluginSettingTab: MockPluginSettingTab,
     Setting: MockSetting,
     TextComponent: MockTextFieldComponent,
+    TextAreaComponent: MockTextAreaComponent,
     ButtonComponent: MockButtonComponent,
+    ExtraButtonComponent: MockExtraButtonComponent,
     ToggleComponent: MockToggleComponent,
     DropdownComponent: MockDropdownComponent,
+    SliderComponent: MockSliderComponent,
     MomentFormatComponent: MockMomentFormatComponent,
     Menu: MockMenu,
     TAbstractFile,

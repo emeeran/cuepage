@@ -96,14 +96,12 @@ export class ServiceContainer implements IServiceContainer {
     }
 
     get videoService(): VideoDataService {
-        if (!this._videoService) {
-            this._videoService = new YouTubeVideoService(this.cacheService, {
-                // Read settings lazily so toggles (e.g. persistTranscriptCache)
-                // take effect without rebuilding the service.
-                getSettings: () => this.settings,
-                diskCache: this.transcriptDiskCache,
-            });
-        }
+        this._videoService ??= new YouTubeVideoService(this.cacheService, {
+            // Read settings lazily so toggles (e.g. persistTranscriptCache)
+            // take effect without rebuilding the service.
+            getSettings: () => this.settings,
+            diskCache: this.transcriptDiskCache,
+        });
         return this._videoService;
     }
 
@@ -112,9 +110,7 @@ export class ServiceContainer implements IServiceContainer {
      * `settings.persistTranscriptCache` is true when a transcript is fetched.
      */
     private get transcriptDiskCache(): TranscriptDiskCache {
-        if (!this._transcriptDiskCache) {
-            this._transcriptDiskCache = new TranscriptDiskCache(this.app, this.pluginDir);
-        }
+        this._transcriptDiskCache ??= new TranscriptDiskCache(this.app, this.pluginDir);
         return this._transcriptDiskCache;
     }
 
@@ -128,23 +124,17 @@ export class ServiceContainer implements IServiceContainer {
     }
 
     get fileService(): FileService {
-        if (!this._fileService) {
-            this._fileService = new ObsidianFileService(this.app);
-        }
+        this._fileService ??= new ObsidianFileService(this.app);
         return this._fileService;
     }
 
     get cacheService(): CacheService {
-        if (!this._cacheService) {
-            this._cacheService = new MemoryCacheService();
-        }
+        this._cacheService ??= new MemoryCacheService();
         return this._cacheService;
     }
 
     get promptService(): PromptService {
-        if (!this._promptService) {
-            this._promptService = new AIPromptService();
-        }
+        this._promptService ??= new AIPromptService();
         return this._promptService;
     }
 

@@ -343,9 +343,11 @@ export class UrlHandler {
     }
 
     /**
-     * Handle clipboard URL
+     * Read the clipboard and, when it holds a YouTube URL, hand it to `onUrlDetected`.
+     * Returns `true` when a URL was found and dispatched, `false` otherwise so the
+     * caller can fall back to manual entry.
      */
-    public async handleClipboardUrl(): Promise<void> {
+    public async handleClipboardUrl(): Promise<boolean> {
         try {
             // Try clipboard first
             let text = '';
@@ -372,16 +374,16 @@ export class UrlHandler {
 
                 logger.info('URL found in clipboard', 'UrlHandler', { ...result });
                 this.onUrlDetected(result);
-                return;
+                return true;
             }
 
-            // No valid URL on clipboard - return null to let caller handle prompting
             logger.debug('No valid YouTube URL in clipboard', 'UrlHandler');
         } catch (error) {
             logger.error('Error handling clipboard URL', 'UrlHandler', {
                 error: error instanceof Error ? error.message : String(error),
             });
         }
+        return false;
     }
 
     /**

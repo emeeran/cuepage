@@ -202,6 +202,8 @@ export interface CacheMetrics {
     misses: number;
     evictions: number;
     size: number;
+    /** Approximate bytes held by cached values (see `estimateBytes`). */
+    bytes: number;
     hitRate: number;
 }
 
@@ -248,27 +250,6 @@ export interface PromptService {
     ): string;
 }
 
-/** Style object for CSS */
-export type StyleObject = Record<string, string | number>;
-
-/** DOM utilities interface */
-export interface DOMUtilsInterface {
-    applyStyles(element: HTMLElement, styles: StyleObject): void;
-    createButtonContainer(parent: HTMLElement): HTMLDivElement;
-    createStyledButton(
-        container: HTMLElement,
-        text: string,
-        isPrimary?: boolean,
-        onClick?: () => void,
-    ): HTMLButtonElement;
-}
-
-/** Error handler interface */
-export interface ErrorHandlerInterface {
-    handle(error: Error, context: string, showNotice?: boolean): void;
-    withErrorHandling<T>(operation: () => Promise<T>, context: string): Promise<T | null>;
-}
-
 /** Service container interface */
 export interface ServiceContainer {
     aiService: AIService;
@@ -297,10 +278,4 @@ export interface AIService {
     fetchLatestModelsForProvider(providerName: string, bypassCache?: boolean): Promise<string[]>;
     getPerformanceMetrics?(): Record<string, unknown>;
     cleanup?(): void;
-}
-
-/** Modal event callbacks */
-export interface ModalEvents {
-    onConfirm: () => void | Promise<void>;
-    onCancel: () => void;
 }

@@ -1,5 +1,5 @@
 /**
- * YouTube to Note — Content Script v2.0.0 (keep in sync with manifest.json "version")
+ * YouTube to Note — Content Script v2.1.0 (keep in sync with manifest.json "version")
  *
  * Adds a compact "send to Obsidian" button to the YouTube player controls and
  * handles Ctrl+Shift+Y (registered in manifest.json "commands").
@@ -15,8 +15,9 @@
  * The URL is normalised to https://www.youtube.com/watch?v=ID for consistency: every
  * shape this script recognises is already accepted by the Obsidian plugin's validator
  * (/live/ID included), and a canonical watch link means the same URL is handed off
- * wherever the video was playing. Only the timestamp survives; every other parameter
- * is dropped.
+ * wherever the video was playing. Only the start position survives; every other
+ * parameter is dropped. The position is the player's live one when it can be trusted
+ * (see playbackSeconds), else whatever `t` the page URL carried.
  *
  * Watching the DOM: YouTube is a SPA, so the button must be re-placed after every
  * internal navigation. A MutationObserver is the fast path, but it is disarmed as
@@ -80,12 +81,51 @@
     }
   }
 
-  function canonicalUrl(href) {
+  // `seconds` is the live playback position (playbackSeconds()); null means it is
+  // unknown and the URL's own `t` is used. A known position under 1s means "from
+  // the start", so no `t` is sent at all.
+  function canonicalUrl(href, seconds) {
     var v = videoId(href);
     if (!v) return null;
     var url = 'https://www.youtube.com/watch?v=' + encodeURIComponent(v);
-    var t = timestamp(href);
+    var t = seconds === null || seconds === undefined ? timestamp(href) : seconds >= 1 ? String(seconds) : null;
     return t ? url + '&t=' + encodeURIComponent(t) : url;
+  }
+
+  /* ---------------- playback position ---------------- */
+
+  // Hover previews on the home / search grid are not what the user is watching.
+  var PREVIEW_SEL = 'ytd-video-preview, #inline-player, #inline-preview-player';
+
+  // The <video> the user is watching. A playing one wins — Shorts keeps preloaded
+  // neighbours in the DOM — otherwise the main player's, which is the paused-then-
+  // clicked case.
+  function playerVideo() {
+    var vids = document.querySelectorAll('video');
+    for (var i = 0; i < vids.length; i++) {
+      var v = vids[i];
+      if (!v.paused && !v.ended && !(v.closest && v.closest(PREVIEW_SEL))) return v;
+    }
+    return document.querySelector(
+      'ytd-reel-video-renderer[is-active] video, #shorts-player video, #movie_player video, ytmusic-player video'
+    );
+  }
+
+  // Current position in whole seconds, or null when it cannot be trusted:
+  //  - no player <video> on the page;
+  //  - an ad is playing (the player shows `ad-showing`; currentTime is the ad's);
+  //  - a live stream (infinite duration — the position is not a stable deep link);
+  //  - metadata not loaded yet (duration NaN / 0).
+  // null makes canonicalUrl fall back to the URL's `t`, i.e. the old behaviour.
+  function playbackSeconds() {
+    var v = playerVideo();
+    if (!v) return null;
+    var player = v.closest ? v.closest('.html5-video-player') : null;
+    if (player && player.classList.contains('ad-showing')) return null;
+    var d = v.duration;
+    var t = v.currentTime;
+    if (!isFinite(d) || !(d > 0) || !isFinite(t) || t < 0) return null;
+    return Math.floor(t);
   }
 
   /* ---------------- feedback ---------------- */
@@ -120,7 +160,7 @@
   // iframe: Chrome increasingly blocks protocol navigations started from a
   // subframe, while a top-level one leaves the YouTube page untouched.
   function sendToObsidian() {
-    var url = canonicalUrl(location.href);
+    var url = canonicalUrl(location.href, playbackSeconds());
     if (!url) {
       toast('No YouTube video on this page', true);
       return;

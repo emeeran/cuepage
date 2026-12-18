@@ -1,6 +1,6 @@
 /* eslint-disable max-lines */
 import { ErrorHandler } from './services/error-handler';
-import { logger, LogLevel } from './services/logger';
+import { errorMessage, logger, LogLevel } from './services/logger';
 import { MESSAGES } from './constants/index';
 import { ModalManager } from './services/modal-manager';
 import {
@@ -20,7 +20,7 @@ import { UrlHandler, UrlDetectionResult } from './services/url-handler';
 import { ValidationUtils } from './validation';
 import { YouTubeSettingsTab } from './settings-tab';
 import { YouTubeUrlModal } from './components/features/youtube';
-import { ProcessingHistoryService, withPluginDataLock } from './services/processing-history';
+import { PROCESSING_HISTORY_KEY, ProcessingHistoryService, withPluginDataLock } from './services/processing-history';
 import { SecureConfigService } from './secure-config';
 import { MAX_TRANSCRIPT_CHARS } from './services/transcript-service';
 import { Notice, Plugin, TFile } from 'obsidian';
@@ -320,16 +320,13 @@ export default class YoutubeClipperPlugin extends Plugin {
         try {
             if (!this.urlHandler) return;
 
-            await this.urlHandler.handleClipboardUrl();
+            // A clipboard URL is dispatched to the modal by the handler itself.
+            if (await this.urlHandler.handleClipboardUrl()) return;
 
-            // If no URL found in clipboard, prompt user
-            // eslint-disable-next-line no-alert
-            const manual = window.prompt('Paste YouTube URL to open in YouTube Clipper:');
-            if (manual && ValidationUtils.isValidYouTubeUrl(manual.trim())) {
-                void this.safeShowUrlModal(manual.trim());
-            } else {
-                new Notice('No valid YouTube URL provided.');
-            }
+            // Nothing usable on the clipboard: open the modal empty so the URL can be typed
+            // or pasted there. (window.prompt is unsupported in Obsidian's Electron shell.)
+            new Notice('📋 No YouTube URL on the clipboard — paste one into the box.');
+            void this.safeShowUrlModal();
         } catch (error) {
             ErrorHandler.handle(error as Error, 'Open URL from clipboard');
         }
@@ -364,7 +361,6 @@ export default class YoutubeClipperPlugin extends Plugin {
             return;
         }
 
-        // eslint-disable-next-line max-lines-per-function
         try {
             if (!this.serviceContainer) return;
 
@@ -401,6 +397,9 @@ export default class YoutubeClipperPlugin extends Plugin {
                         await this.saveSettings();
                         return map;
                     } catch (error) {
+                        logger.warn('Model list refresh failed — keeping the cached lists', 'Plugin', {
+                            error: errorMessage(error),
+                        });
                         return modelOptionsMap;
                     }
                 },
@@ -428,6 +427,10 @@ export default class YoutubeClipperPlugin extends Plugin {
                         }
                         return models;
                     } catch (error) {
+                        logger.warn('Model list refresh failed for one provider', 'Plugin', {
+                            provider,
+                            error: errorMessage(error),
+                        });
                         return [];
                     }
                 },
@@ -650,15 +653,17 @@ export default class YoutubeClipperPlugin extends Plugin {
                 // message — the tail of the chain is usually the least
                 // informative (e.g. local Ollama missing a model).
                 const summary =
-                    [...failedReasons.entries()].map(([name, message]) => `${name}: ${message}`).join(' · ') ||
-                    'no provider was attempted';
+                    [...failedReasons.entries()]
+                        // Provider messages already lead with the provider's name; don't repeat it.
+                        .map(([name, message]) => (message.startsWith(name) ? message : `${name}: ${message}`))
+                        .join(' · ') || 'no provider was attempted';
                 const error = lastError instanceof Error ? lastError : new Error('All AI providers failed');
                 const enriched = new Error(`All AI providers failed — ${summary}`.slice(0, 600));
                 logger.error('AI Processing failed', 'Plugin', { error: error.message, summary });
                 result.failedProviders = failedProviders;
                 result.error = enriched.message;
                 userNotified = true;
-                ErrorHandler.handleEnhanced(enriched, 'AI Processing');
+                ErrorHandler.handle(enriched, 'AI Processing');
                 throw enriched;
             }
 
@@ -690,26 +695,37 @@ export default class YoutubeClipperPlugin extends Plugin {
             assertLive();
             const filePath = await fileService.saveToFile(videoData.title, formattedContent, this._settings.outputPath);
 
-            // Record in processing history
+            // The note now exists in the vault, so the run has succeeded. Commit that before
+            // any bookkeeping: a late cancel or a failed history write must not turn a written
+            // note into a "cancelled"/failed result that drops its path.
+            result.success = true;
+            result.filePath = filePath;
+
             if (this.historyService) {
-                await this.historyService.add({
-                    videoId,
-                    title: videoData.title,
-                    url,
-                    format,
-                    provider: aiResponse.provider,
-                    model: aiResponse.model,
-                    filePath,
-                    channelName: videoData.channelName,
-                    duration: videoData.duration,
-                });
+                try {
+                    await this.historyService.add({
+                        videoId,
+                        title: videoData.title,
+                        url,
+                        format,
+                        provider: aiResponse.provider,
+                        model: aiResponse.model,
+                        filePath,
+                        channelName: videoData.channelName,
+                        duration: videoData.duration,
+                    });
+                } catch (error) {
+                    logger.warn('Note saved, but recording it in processing history failed', 'Plugin', {
+                        error: error instanceof Error ? error.message : String(error),
+                    });
+                }
             }
 
             new Notice(MESSAGES.SUCCESS(videoData.title));
-            result.success = true;
-            result.filePath = filePath;
             return result;
         } catch (error) {
+            // Defensive: nothing after the save should throw, but if it does the note still exists.
+            if (result.success) return result;
             if (error instanceof ProcessingCancelled || signal.aborted) {
                 logger.info('Video processing cancelled', 'Plugin', { url });
                 return { ...result, error: 'Processing cancelled' };
@@ -854,7 +870,7 @@ export default class YoutubeClipperPlugin extends Plugin {
             await leaf.openFile(file);
             this.app.workspace.setActiveLeaf(leaf);
             new Notice(`📂 Opened: ${file.name}`);
-        } catch (error) {
+        } catch {
             try {
                 const currentLeaf = this.app.workspace.getLeaf(false);
                 await currentLeaf.openFile(file);
@@ -883,7 +899,12 @@ export default class YoutubeClipperPlugin extends Plugin {
         // data.json holds plaintext API keys and processing history — log a
         // redacted summary, never the object itself.
         logger.debug('[YT-CLIPPER] Settings loaded from data.json:', 'Plugin', redactPluginData(loadedData));
-        this._settings = Object.assign({}, DEFAULT_SETTINGS, loadedData);
+        // data.json also holds the processing history, which ProcessingHistoryService
+        // owns. Keep it out of `_settings`: a load-time copy riding along here would be
+        // written back by every later saveSettings() and erase newer history entries.
+        const settingsData: Record<string, unknown> = { ...((loadedData ?? {}) as Record<string, unknown>) };
+        delete settingsData[PROCESSING_HISTORY_KEY];
+        this._settings = Object.assign({}, DEFAULT_SETTINGS, settingsData);
 
         // Migrate any legacy obfuscated API keys to plaintext (one-time, idempotent).
         try {
@@ -897,6 +918,8 @@ export default class YoutubeClipperPlugin extends Plugin {
             });
         }
 
+        SecureConfigService.removeLegacyKeyMetadata();
+
         logger.debug('[YT-CLIPPER] Settings after merge:', 'Plugin', redactPluginData(this._settings));
     }
 
@@ -904,7 +927,17 @@ export default class YoutubeClipperPlugin extends Plugin {
         // Join the shared plugin-data lock: `saveData` round-trips the whole
         // data.json, so a settings write racing a history write would otherwise
         // resurrect stale history (or vice versa).
-        await withPluginDataLock(() => this.saveData(this._settings));
+        // Re-read inside the lock and carry the *current* history forward; settings
+        // never own that key, so writing `_settings` alone would delete it.
+        await withPluginDataLock(async () => {
+            const current = ((await this.loadData()) as Record<string, unknown> | null) ?? {};
+            const data: Record<string, unknown> = { ...this._settings };
+            delete data[PROCESSING_HISTORY_KEY];
+            if (current[PROCESSING_HISTORY_KEY] !== undefined) {
+                data[PROCESSING_HISTORY_KEY] = current[PROCESSING_HISTORY_KEY];
+            }
+            await this.saveData(data);
+        });
     }
 
     private async safeOperation<T>(operation: () => Promise<T>, operationName: string): Promise<T | null> {

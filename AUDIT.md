@@ -26,10 +26,8 @@ correctly in the production paths (header transport, masking, no logging) — an
 
 What is _not_ done is deliberate or cosmetic, and it is listed openly in
 [Remaining / deferred](#remaining--deferred): token-level streaming (the provider interface
-is `Promise<string>`; stage progress is the interim), the ESLint 8 → 9 flat-config
-migration (ESLint 8 is EOL), the TypeScript 5.3.3 bump, the `setApiKey` field-name masking
-dead path, the `MemoryCache` FIFO eviction, and the 51 remaining inline `style.*` writes in
-the modal and settings tab.
+is `Promise<string>`; stage progress is the interim) and the TypeScript 5.3.3 bump. (The
+ESLint flat-config migration, also listed here originally, was done 2026-12-18.)
 
 ## Blockers (fix before next release)
 
@@ -181,11 +179,11 @@ folded into the earlier tiers.
       (server.js + package.json) moved to `trash2review`; confirmed zero references beforehand.
       **(superseded 2026-09-06)** — `trash2review/` was deleted, so the code is gone from the
       tree entirely.
-- [ ] **(smell) Three parallel error-formatting systems** — `src/services/error-handler.ts`
-      (~350 lines), `src/ai/error-utils.ts` (free functions), and per-provider `handleAPIError`
-      methods all format the same kind of remote-error-to-user-message transform. Phase 4 noted
-      "per-provider HTTP handling" but not this triplication. Consolidating is behavior-sensitive
-      (copy changes) — flagged, not auto-applied. _(still true.)_
+- [x] ~~**(smell) Three parallel error-formatting systems**~~ — consolidated 2026-12-18. `describeHttpFailure` (`src/ai/error-utils.ts`) owns every
+      provider's HTTP-failure copy; each provider declares only an `HttpErrorCopy` (key/billing
+      links, its own statuses) and calls the shared `BaseAIProvider.handleAPIError`.
+      `ErrorHandler` is now display-only (two methods). Copy did change — deliberately, and
+      reviewed against a before/after matrix of 6 providers × 10 statuses × 10 bodies.
 - The blind review **confirmed** all Phase 4 blockers/highs (B1–B4, H1–H4) by independent
   re-read — higher confidence on those.
 
@@ -354,26 +352,35 @@ much it matters.
   `Promise<string>`, so output arrives all at once. The stage checklist
   (metadata → transcript → AI → save) is the interim UX. Adding streaming means changing the
   provider interface and every client.
-- **ESLint 8 → 9 flat config (deferred, deliberate).** `eslint@^8.57.0` with `.eslintrc.js`.
-  ESLint 8 is EOL; the migration touches the config format and the `indent`-vs-prettier
-  settlement recorded in the conventions above. Not undertaken in either pass.
+- ~~**ESLint 8 → 9 flat config.**~~ — done 2026-12-18, straight to ESLint 10 +
+  `typescript-eslint` 8 (`eslint.config.mjs`; `.eslintrc.js` deleted). The `indent`
+  settlement became total: Prettier owns all formatting, and the 20 deprecated ESLint
+  formatting rules (incl. `max-len`) were dropped rather than carried over. Every
+  correctness/code-health rule is kept. The newer recommended sets added 28 errors, all fixed
+  (`{ cause }` on re-thrown errors, `??=` lazy init, unused catch bindings, a needless
+  assertion, stale disable directives). `complexity` now also counts `?.` / `??` / default
+  params, so 13 functions warn instead of 5 — warnings only, threshold unchanged at 10.
 - **TypeScript is still 5.3.3.** A 5.x bump is mechanical but wide (ts-jest + the test
   tsconfig) and was deliberately not bundled with a correctness pass.
-- **(low) `setApiKey` field-name masking is a dead path.** `SecureConfigService.setApiKey`
-  calls `validator.validateKeyFormat(keyType, key)`, whose provider-specific patterns key off
-  a field name that never matches the ones it is handed — so the format check silently passes
-  everything through. Harmless today (the settings tab does its own prefix check, and
-  `keyFormatWarning` is the enforced rule), but it is code that looks like a gate and is not.
-- **(smell) `MemoryCacheService` evicts FIFO, not LRU**, and its entries can hold 150k-char
-  transcripts — worst case roughly 15 MB resident. Bounded, but the wrong thing is evicted
-  under pressure.
-- **(smell) 51 inline `style.*` writes remain** across `youtube-url-modal.ts` (40) and
-  `settings-tab.ts` (11), counted on 2026-09-07. The hardcoded colours, the shared modal
-  classes and the mobile breakpoint are done; what is left is the mechanical migration of
-  these writes into `styles.css`.
-- **(smell) Three parallel error-formatting systems** — `src/services/error-handler.ts`
-  (~350 lines), `src/ai/error-utils.ts` (free functions), and per-provider `handleAPIError`
-  methods. Consolidation is behavior-sensitive (copy changes); flagged, not auto-applied.
+- ~~**(low) `setApiKey` field-name masking is a dead path.**~~ — removed 2026-12-18: the
+  never-matching provider patterns are gone, and so is the `keyType` parameter they were the
+  only reader of. `setApiKey` now checks shape only (empty / length / placeholder); provider
+  prefixes are `keyFormatWarning`'s job, as before.
+- ~~**(smell) `MemoryCacheService` evicts FIFO, not LRU**~~ — fixed 2026-12-18: reads and
+  rewrites refresh recency, expired entries are purged before any live one is evicted, and an
+  empty-string key can be evicted (`tests/unit/services/memory-cache.spec.ts`). A 16 MiB
+  byte budget (`maxBytes`, sizes via `estimateBytes`) now sits alongside the 100-entry cap.
+  The old worst case was understated here: with segments, a 150k-char transcript estimates
+  at ~770 KiB, so 100 of them was ~77 MB, not 15 MB. Now ~21 of the largest fit; typical
+  transcripts (~100 KiB) still hit the entry cap first.
+- ~~**(smell) 51 inline `style.*` writes remain**~~ — migrated 2026-12-18 into the
+  "Formerly inline styles" section of `styles.css`. It was not only cosmetic: three writes
+  were silently beaten by `!important` rules — the progress bar never filled, and the AI
+  panel's accent border and the model-list flash never showed. Runtime values (progress
+  width, settings-menu anchor) now arrive as `--ytc-*` custom properties;
+  `tests/unit/inline-styles.spec.ts` keeps it that way.
+- ~~**(smell) Three parallel error-formatting systems**~~ — consolidated 2026-12-18 (see the
+  checked item above; specs in `tests/unit/http-errors.spec.ts`).
 - **(med) Critical-path test coverage is better and still not complete.** As of the
   2026-09-07 snapshot: **16 suites / 408 tests**, now including the `processYouTubeVideo`
   pipeline and all six providers. Still untested: `obsidian-file.ts` (save/conflict/path
@@ -382,22 +389,22 @@ much it matters.
   music.youtube.com or a real `/live/` stream.** The selectors, normalisation and observer
   lifecycle are in place and code-reviewed; a human still needs to click through them before
   the next store upload.
-- **API-key rotation reminder:** the metadata subsystem in `src/secure-config.ts` remains
-  write-only localStorage bookkeeping — harmless, intentionally left alone.
+- ~~**API-key rotation reminder:** the write-only metadata subsystem~~ — removed 2026-12-18.
 
 ## Explicitly out of scope / accepted risk
 
 Carried from Phase 2/3 (judgment calls, intentionally not applied; all re-verified as still
 present on 2026-09-06):
 
-- `src/secure-config.ts` metadata subsystem (`storeMetadata`/`getAllMetadata`/…/`APIKeyMetadata`)
-  is now write-only after `getRotationRecommendations` was removed — harmless dead writes
-  to `localStorage`; left intact to avoid touching `setApiKey`/`clearApiKey`.
-- Orphaned exported `SecurityValidationResult` interface (no consumers).
-- Single-implementation interfaces `DOMUtilsInterface` / `ErrorHandlerInterface` (used only
-  as `implements`) — cosmetic to remove.
-- Duplicate API-key validation (`ValidationUtils.isValidAPIKey` vs `APIKeyValidator.validateKeyFormat`).
-- Per-provider HTTP-status handling (consolidation would change user-facing error copy).
+- ~~`src/secure-config.ts` metadata subsystem~~ and ~~the orphaned `SecurityValidationResult`~~
+  — removed 2026-12-18. The stale `ytc_api_keys_meta` localStorage entry existing installs
+  carried is deleted on load by `SecureConfigService.removeLegacyKeyMetadata`.
+- ~~Single-implementation interfaces `DOMUtilsInterface` / `ErrorHandlerInterface`~~ — both
+  removed 2026-12-18, with the instance wrappers that existed only to satisfy them.
+- ~~Duplicate API-key validation~~ — resolved 2026-12-18: `ValidationUtils.isValidAPIKey` had
+  no callers and was removed; `validateKeyFormat` (shape) and `keyFormatWarning` (prefix) no
+  longer overlap.
+- ~~Per-provider HTTP-status handling~~ — consolidated 2026-12-18 into `describeHttpFailure`.
 - **Plaintext API-key storage in `data.json` — intentional, matches Obsidian convention;
   documented in `README.md`. Legacy XOR-obfuscated values are still recovered on read.**
   Users who want keys off disk have `useEnvironmentVariables` + `YTC_*` env vars, and the

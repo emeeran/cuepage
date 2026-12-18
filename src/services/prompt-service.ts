@@ -91,12 +91,36 @@ export const formatTimestamp = (seconds: number): string => {
     return hours > 0 ? `${hours}:${two(minutes)}:${two(secs)}` : `${two(minutes)}:${two(secs)}`;
 };
 
+/** Query parameters YouTube reads as a start position. */
+const START_POSITION_PARAMS = ['t', 'start', 'time_continue'];
+
 /**
- * Append a `t=<seconds>` deep link to a YouTube URL, coping with URLs that have
- * no query string yet (`youtu.be/<id>`).
+ * Remove any start-position parameter (`t`, `start`, `time_continue`, `#t=`) from
+ * a video URL. The incoming URL often carries one — a share link, or the browser
+ * extension's playback position — and a deep link built on top of it would read
+ * `…&t=90&t=125`, where YouTube honours the FIRST `t`: every citation would jump
+ * to the same moment. Unparseable input is returned unchanged.
  */
-export const withTimestampParam = (videoUrl: string, seconds: number): string =>
-    `${videoUrl}${videoUrl.includes('?') ? '&' : '?'}t=${Math.max(0, Math.floor(seconds))}`;
+export const stripStartPosition = (videoUrl: string): string => {
+    try {
+        const url = new URL(videoUrl);
+        START_POSITION_PARAMS.forEach(param => url.searchParams.delete(param));
+        if (/^#t=/i.test(url.hash)) url.hash = '';
+        return url.toString();
+    } catch {
+        return videoUrl;
+    }
+};
+
+/**
+ * Append a `t=<seconds>` deep link to a YouTube URL, replacing any start position
+ * it already carries and coping with URLs that have no query string yet
+ * (`youtu.be/<id>`).
+ */
+export const withTimestampParam = (videoUrl: string, seconds: number): string => {
+    const base = stripStartPosition(videoUrl);
+    return `${base}${base.includes('?') ? '&' : '?'}t=${Math.max(0, Math.floor(seconds))}`;
+};
 
 /**
  * Strip line breaks and control characters from a value interpolated into a
@@ -476,12 +500,15 @@ export class AIPromptService implements PromptService {
      * Centralized here so every format cites moments the same way.
      */
     private buildTimestampInstruction(videoUrl: string): string {
+        // Drop any start position the URL arrived with, so the model is not shown a
+        // base that already has a `t=` (see stripStartPosition).
+        const base = stripStartPosition(videoUrl);
         // Short URLs (`youtu.be/<id>`) have no query string to append to.
-        const joiner = videoUrl.includes('?') ? '&' : '?';
+        const joiner = base.includes('?') ? '&' : '?';
         return [
             '',
             '**TIMESTAMP LINKS** (required):',
-            `- Cite key claims as clickable links in the form \`[MM:SS](${videoUrl}${joiner}t=SECONDS)\`.`,
+            `- Cite key claims as clickable links in the form \`[MM:SS](${base}${joiner}t=SECONDS)\`.`,
             '- Use ONLY the segment start times supplied with the transcript — never invent or estimate one.',
             '- Label MM:SS, switching to HH:MM:SS once past one hour.',
             '- Add one wherever a reader would want to jump: each insight, quote, command or step.',
