@@ -225,8 +225,6 @@ Not a promise list; these are the known gaps we chose not to paper over in this 
 - **Token-level streaming.** The provider interface is `Promise<string>`, so text arrives in
   one piece. Stage progress is the interim. Streaming means changing the provider interface
   and every client.
-- **ESLint 9 flat config.** We're still on ESLint 8 (EOL). The migration touches the config
-  format and the prettier/`indent` settlement — worth doing properly, not in passing.
 - **Template variables.** Per-format prompt overrides are in; arbitrary `{{VARIABLE}}`
   customization of the built-in templates is not.
 - **Mobile-specific UI testing.** The code is mobile-safe (`isDesktopOnly: false`, no

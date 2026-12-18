@@ -8,6 +8,164 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 <!-- Shipped 2.2.0 on 2026-09-07. Next release: 2.3.0 (plugin + extension are versioned independently; see
      CONTRIBUTING.md for the release flow and extension/PUBLISH.md for the extension). -->
 
+## [Unreleased]
+
+### Fixed
+
+- **Processing history can no longer be wiped by one failed read.** If `data.json` could
+  not be read at startup, history started empty and the next processed video saved that
+  one-entry list over the real history on disk. A failed read is now retried before the next
+  write, and a write made while history is still unread merges with what is on disk instead
+  of replacing it. Clearing history still clears it.
+- **Processing history no longer vanishes after a settings save.** Settings loaded a copy of
+  the history at startup and wrote it back on every save, erasing entries recorded since —
+  the duplicate warning and "Recent" list silently lost them. Settings now never carry the
+  history key, and a save preserves whatever history is on disk.
+- **"Open URL from clipboard" no longer falls through to `window.prompt`.** It used to prompt
+  even after a clipboard URL had opened the modal; Electron doesn't support `prompt`, so users
+  saw a spurious "No valid YouTube URL" notice. An empty clipboard now opens the modal for
+  manual entry.
+- **Retired default models replaced** (verified against provider catalogs 2026-12-17):
+  Gemini now defaults to the auto-tracking `gemini-flash-lite-latest` alias, Groq
+  `llama-3.3-70b-versatile` → `openai/gpt-oss-120b`, OpenRouter
+  `google/gemini-2.5-flash-preview-05-20` → `google/gemini-3.5-flash`, Ollama Cloud
+  `deepseek-v3.2` → `deepseek-v4.1-flash`. Curated lists pruned of shut-down IDs (Gemini
+  1.5 / 2.0 and the 2.5 previews among them) and of OpenRouter-style `:free` IDs that had
+  been put on the Gemini list.
+- **A written note is always reported as a success.** Once the note is in the vault the run
+  commits success + file path before any bookkeeping, so a late cancel or a failed history
+  write can no longer turn it into a "cancelled"/failed result without its link. History write
+  failures are now logged instead of silently swallowed.
+- **Timestamp links no longer stack a second `t=`.** A URL that arrived with a start position
+  (a share link, or the extension) produced links like `…&t=90&t=125`; YouTube honours the
+  first, so every citation jumped to the same moment. Generated deep links now strip
+  `t` / `start` / `time_continue` / `#t=` first; the `## Source` line keeps the URL as sent.
+- **Extension: the playback position is actually carried** (the options page already said
+  so). The hand-off reads the player's current time, skipping ads, live streams, hover
+  previews and unloaded players (falling back to the URL's `t`). Ships in **extension
+  2.1.0** (minor: new behavior).
+- **Modal shortcuts work with Cmd on macOS.** `Ctrl+Enter`, `Ctrl+O`, `Ctrl+C` and
+  `Ctrl+Shift+V` were bound to a literal Control key; they now use Obsidian's `Mod`
+  (Cmd on macOS, Ctrl elsewhere).
+- **The modal follows Obsidian's theme.** It always opened light; it now starts in
+  Obsidian's current theme and follows a theme switch while open, until you pick one with
+  the toggle. The toggle's icon now consistently shows the theme it switches to.
+- **Dark-mode muted text meets WCAG AA** (`#6b7280` → `#9ca3af`: 3.0–3.7:1 → 5.8–7.0:1).
+- **"Clear Keys" actually clears the keys.** It emptied the settings tab's private copy and
+  then re-rendered from the plugin's settings, so every key came straight back and nothing
+  was written — while the env-mode warning told users to use it to get keys off disk. It now
+  saves the cleared settings (bypassing the "at least one provider" rule, which clearing
+  must be allowed to break).
+- **Notes are never saved under an invisible or mangled name.** A title that sanitised to
+  nothing (`???`, an empty title) was saved as `.md`, and a title starting with a dot
+  (`.hack//Sign`) as a dot-file — both hidden by Obsidian, so the note silently vanished.
+  They now get a visible name (`Untitled YouTube note.md` / `hackSign.md`), and trailing dots
+  are dropped (invalid on Windows). A numbered copy of a title containing `.md`
+  (`Intro to .md files`) no longer becomes `Intro to  files.md (1).md`.
+- **A blank output path saves into a dated folder at the vault root** instead of producing a
+  `/`-rooted path (`/2026-12-17/…`). The settings tab never allows a blank path, but an import
+  or a hand-edited `data.json` could.
+- **The "all providers failed" notice is accurate.** A rate-limit message anywhere in the
+  failure summary used to replace the whole notice with generic copy blaming one provider —
+  dropping the retry time and every other provider's reason — and pinned it open with a
+  Retry button that did nothing (it fired an event nothing listened for). The notice now
+  shows each provider's message as written, without repeating the provider's name.
+- **Ollama Cloud errors no longer give local-install advice.** A 404 told users to
+  `ollama pull` a hosted model and a 401 to "check your Ollama instance"; they now say the
+  model is not in the Ollama Cloud catalog / the API key is invalid.
+- **The progress bar fills again.** Its width was written inline, and an inline style loses
+  to the stylesheet's `width: 0% !important`, so the bar sat empty for every run. The same
+  conflict hid the AI panel's accent border when expanded and the highlight after the model
+  list refreshes. All three now work.
+- **`Mod+O` no longer opens a note while the Open button is hidden.** After a batch that
+  failed part-way, the shortcut silently opened the first note created; it now follows the
+  button's visibility.
+- **The in-memory cache evicts the least recently used entry, not the oldest one.** It used
+  to evict in insertion order, so a transcript read moments ago could be dropped ahead of one
+  nobody had touched in days. Reads and rewrites now count as use, expired entries are cleared
+  before any live one is evicted, and an entry stored under an empty key can be evicted too.
+- **The in-memory cache has a memory budget (16 MiB)**, not just an entry cap. Entries are
+  sized by an estimate (strings at two bytes a character, segments included), and the least
+  recently used are evicted to make room; a single value larger than the whole budget is not
+  cached. Before, 100 of the longest transcripts could hold roughly 77 MB. `getMetrics()`
+  now reports `bytes`.
+- **Closing a confirmation dialog with the ✕ now counts as Cancel.** The Import and Reset
+  confirmations only answered through their buttons or Enter/Escape; dismissing one left the
+  settings action waiting forever. The first answer is final (closing after Confirm stays a
+  Confirm).
+- **The fallback thumbnail always exists.** When oEmbed fails, the thumbnail URL was built
+  as `maxresdefault.jpg`, which YouTube only serves for 720p+ uploads — other videos showed a
+  grey placeholder in the note. It is now `hqdefault.jpg`, which every video has (and which
+  oEmbed itself returns).
+- **Gemini 3.x models attach the YouTube video again.** The fallback capability check only
+  matched `gemini-1.5`/`2.x`, so any uncurated 3.x model silently lost native video input.
+
+### Changed
+
+- **All static inline styles moved to `styles.css`** — 51 `el.style` writes across the URL
+  modal and the settings tab became classes and `data-state` attributes (provider icon
+  colours, validation banner, stage checklist, batch rows, error actions, …). The two values
+  computed at runtime travel as CSS variables (`--ytc-progress`, `--ytc-menu-top/right`).
+  Themes and CSS snippets can now restyle every part of the UI.
+
+- **One source for provider error messages.** Every AI provider's failed request is now
+  worded by a single formatter, so the same problem reads the same way everywhere:
+    - every message leads with the provider's name and a colon ("Groq: Invalid or expired
+      API key…", "Google Gemini: Rate limit reached. Retry in 7s…"), quota and rate-limit
+      messages included;
+    - auth failures link the provider's key page, out-of-credits errors its billing page;
+    - usage limits are recognised whatever status they arrive with — a Gemini quota sent as
+      HTTP 400 no longer says "check the model configuration";
+    - Hugging Face 429s and 402s, and Ollama Cloud 429s, now say what happened instead of a
+      bare "API error";
+    - provider-specific advice is kept (gated Hugging Face models, model loading time,
+      models the Hugging Face router does not serve, `ollama pull` for local Ollama), and
+      Gemini still retries a too-large video attachment as text only.
+
+- **ESLint 10 with a flat config.** `.eslintrc.js` (ESLint 8, end-of-life) is replaced by
+  `eslint.config.mjs` on ESLint 10 and the unified `typescript-eslint` 8 package. The rule
+  set is the same apart from formatting, which is now Prettier's alone: ESLint's deprecated
+  stylistic rules, `max-len` included, are gone. The stricter recommended rules found and
+  fixed 28 issues — re-thrown errors keep the original as `cause`, lazy getters use `??=`,
+  unused `catch` bindings and four stale `eslint-disable` comments are gone. `npm run lint`
+  no longer passes `--ext` (removed in flat config).
+
+- **Fewer silent failures.** On top of the catch-logging already in place, a failed key
+  **Test** now logs why (it used to throw the reason away), processing history that cannot
+  be read is logged as an error, and benign cases (clipboard permission denied, preview
+  fallback, section-state storage) log at debug level.
+
+### Removed
+
+- **The parallel error-formatting code.** The per-provider status ladders, `formatHttpError`,
+  `formatHuggingFaceError`, `formatOpenRouterError` and Ollama's `throwIfOllamaError` are
+  replaced by `describeHttpFailure`, along with seven unused message constants and the
+  `.ytc-notice-retry` style.
+- **Unused modal helpers.** `BaseModal` lost `createInput`, `setupKeyHandlers`, `focusElement`,
+  `setEvents`, `confirmClose` and `showConfirmationModal`; `DOMUtils` lost `applyStyles`,
+  `setupModalKeyHandlers` and its instance wrappers; `ModalEvents` went with them. None had
+  a caller. No behaviour change.
+- **The stale `ytc_api_keys_meta` localStorage entry** older versions left behind (field
+  names and timestamps, never keys) is deleted on load.
+
+### Tests
+
+- **The Obsidian mock can now host real UI.** Obsidian's DOM helpers are shimmed onto jsdom
+  (`tests/__mocks__/obsidian-dom.ts`), `Modal` gained a `Scope` and prototype
+  `onOpen`/`onClose` (the old instance fields silently shadowed every subclass's `onOpen`),
+  and `app.workspace` is a working event hub. The URL modal is now tested by opening it:
+  1.7% → 71% line coverage.
+- **The modal base class and the confirmation dialog are tested by opening them**
+  (`base-modal.spec.ts`), and `video-data.spec.ts` now covers the hand-off to the
+  transcript service (text-only result, failures → metadata-only, cancellation passes through).
+- **The video metadata path is tested end to end** (`video-data.spec.ts`): oEmbed plus the
+  watch-page scrape through the real parser, every oEmbed failure falling back to the page,
+  the error a user sees when both fail, caching, cancellation and the 15s oEmbed timeout.
+- **The settings tab is tested by rendering it.** The mock's `Setting` now renders live
+  controls (text, textarea, toggle, dropdown, slider, buttons) and `PluginSettingTab` runs a
+  subclass's `display()`; `settings-tab.spec.ts` drives every control. Coverage 3% → 92%;
+  the global floor rises from 37% to 80% and `src/components/` from 7% to 68%.
+
 ## [2.2.0] - 2026-09-07
 
 A second hardening pass over v2.1.0. IDs refer to the 2026-09-07 audit ledger

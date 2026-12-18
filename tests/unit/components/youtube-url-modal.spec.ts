@@ -7,8 +7,10 @@
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { YouTubeUrlModal } from '../../../src/components/features/youtube/youtube-url-modal';
+import { MockApp } from '../../__mocks__/obsidian';
 
 jest.mock('../../../src/services/logger', () => ({
+    ...jest.requireActual<typeof import('../../../src/services/logger')>('../../../src/services/logger'),
     logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
@@ -16,7 +18,7 @@ const PROVIDERS = ['Google Gemini', 'OpenRouter', 'Groq', 'Ollama Cloud', 'Huggi
 
 function makeModal(overrides: Record<string, unknown> = {}): YouTubeUrlModal {
     return new YouTubeUrlModal(
-        {} as never,
+        new MockApp() as never,
         {
             onProcess: jest.fn(),
             onOpenFile: jest.fn(),

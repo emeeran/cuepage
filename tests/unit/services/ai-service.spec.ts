@@ -7,9 +7,11 @@ import { AIService } from '../../../src/services/ai-service';
 import { PROVIDER_MODEL_OPTIONS } from '../../../src/ai/api';
 import { AIProvider, YouTubePluginSettings } from '../../../src/types';
 import { createMockSettings } from '@tests/utils/test-helpers';
+import { logger } from '../../../src/services/logger';
 
 // Mock the dependencies before importing
 jest.mock('../../../src/services/logger', () => ({
+    ...jest.requireActual<typeof import('../../../src/services/logger')>('../../../src/services/logger'),
     logger: {
         debug: jest.fn(),
         info: jest.fn(),
@@ -67,6 +69,28 @@ describe('AIService', () => {
         it('should throw for unknown provider', async () => {
             await expect(aiService.processWith('Unknown', 'test prompt')).rejects.toThrow(
                 'Provider "Unknown" not found',
+            );
+        });
+
+        it('logs each fallback provider that fails, naming it', async () => {
+            (mockProviders[0].process as jest.Mock).mockRejectedValueOnce(new Error('primary down'));
+            (mockProviders[1].process as jest.Mock).mockRejectedValueOnce(new Error('fallback down'));
+            await expect(
+                aiService.processWith('Google Gemini', 'test prompt', undefined, undefined, true),
+            ).rejects.toThrow();
+            expect(logger.warn).toHaveBeenCalledWith('Fallback provider Groq failed: fallback down', 'AIService');
+        });
+
+        it('logs when the live model list fails and the built-in list is used', async () => {
+            const groq = mockProviders[1] as unknown as { listModels: () => Promise<string[]> };
+            groq.listModels = jest.fn(async () => {
+                throw new Error('offline');
+            });
+            const models = await aiService.fetchLatestModelsForProvider('Groq', true);
+            expect(models).toEqual(aiService.getProviderModels('Groq'));
+            expect(logger.warn).toHaveBeenCalledWith(
+                'Live model list refresh failed for Groq, using curated list: offline',
+                'AIService',
             );
         });
 

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "YouTube to Note for Obsidian",
   "short_name": "YT to Note",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Send YouTube videos to Obsidian's YouTube to Note plugin with one click. No extra plugins needed.",
   "minimum_chrome_version": "88",
   "action": {

@@ -9,6 +9,8 @@
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import {
+    obsidianTheme,
+    themeToggleLabel,
     buildFailureRetry,
     EMPTY_PARSED_URLS,
     extractYouTubeUrls,
@@ -303,5 +305,31 @@ describe('withTimeout', () => {
         await withTimeout(Promise.resolve('ok'), 1000);
         expect(clearTimeoutSpy).toHaveBeenCalled();
         clearTimeoutSpy.mockRestore();
+    });
+});
+
+describe('obsidianTheme', () => {
+    it("reads dark from Obsidian's body class", () => {
+        const body = document.createElement('body');
+        body.classList.add('theme-dark');
+        expect(obsidianTheme(body)).toBe('dark');
+    });
+
+    it("reads light from Obsidian's body class", () => {
+        const body = document.createElement('body');
+        body.classList.add('theme-light');
+        expect(obsidianTheme(body)).toBe('light');
+    });
+
+    it('defaults to light when no theme class or no body is present', () => {
+        expect(obsidianTheme(document.createElement('body'))).toBe('light');
+        expect(obsidianTheme(null)).toBe('light');
+    });
+});
+
+describe('themeToggleLabel', () => {
+    it('offers the opposite theme, icon and label agreeing', () => {
+        expect(themeToggleLabel('light')).toEqual({ icon: '🌙', label: 'Switch to dark theme' });
+        expect(themeToggleLabel('dark')).toEqual({ icon: '☀️', label: 'Switch to light theme' });
     });
 });

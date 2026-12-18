@@ -175,9 +175,3 @@ export interface AIProvider {
     temperature?: number;
     cleanup?(): void;
 }
-
-/** Modal event callbacks */
-export interface ModalEvents {
-    onConfirm: () => void | Promise<void>;
-    onCancel: () => void;
-}

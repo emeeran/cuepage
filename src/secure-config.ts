@@ -1,4 +1,5 @@
 import { YouTubePluginSettings } from './types';
+import { errorMessage, logger } from './services/logger';
 
 /**
  * Secure configuration service for API key management
@@ -16,6 +17,8 @@ import { YouTubePluginSettings } from './types';
 
 const MIN_API_KEY_LENGTH = 20;
 const MAX_API_KEY_LENGTH = 400;
+/** localStorage key older versions wrote API-key bookkeeping under. */
+export const LEGACY_KEY_METADATA_STORAGE_KEY = 'ytc_api_keys_meta';
 
 export type ApiKeyName = 'geminiApiKey' | 'groqApiKey' | 'ollamaApiKey' | 'huggingFaceApiKey' | 'openRouterApiKey';
 
@@ -117,5 +120,20 @@ export class SecureConfigService {
         }
 
         return '';
+    }
+
+    /**
+     * Delete the localStorage entry older versions used for key bookkeeping
+     * (field names + timestamps, never key material). Nothing reads it any more.
+     * Idempotent; a storage error is logged, never thrown.
+     */
+    static removeLegacyKeyMetadata(storage: Pick<Storage, 'removeItem'> = localStorage): void {
+        try {
+            storage.removeItem(LEGACY_KEY_METADATA_STORAGE_KEY);
+        } catch (error) {
+            logger.warn('Could not remove legacy API-key metadata from localStorage', 'SecureConfig', {
+                error: errorMessage(error),
+            });
+        }
     }
 }

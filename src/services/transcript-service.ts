@@ -517,7 +517,7 @@ export class YouTubeTranscriptService {
             const msAttr = secondsAttr === null ? element.getAttribute('t') : null;
             const isMilliseconds = secondsAttr === null && msAttr !== null;
             const divisor = isMilliseconds ? 1000 : 1;
-            const start = parseFloat(secondsAttr ?? msAttr ?? '0' ?? '0') / divisor;
+            const start = parseFloat(secondsAttr ?? msAttr ?? '0') / divisor;
             const duration = parseFloat(element.getAttribute('dur') ?? element.getAttribute('d') ?? '0') / divisor;
 
             if (text) {

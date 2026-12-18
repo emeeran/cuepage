@@ -22,18 +22,21 @@ export const API_ENDPOINTS = {
 /**
  * Optimal default model per provider.
  * These are chosen for the best balance of quality, speed, and cost for note generation.
- * Providers decommission models without notice (Groq retired its entire llama-3.x
- * lineup, hf-inference dropped chat entirely) — when a default starts failing with
- * a model error, re-check it against that provider's live model list and update
- * both this map and the curated lists below.
+ *
+ * Verified against each provider's live catalog / deprecations page on 2026-12-17.
+ * Providers retire IDs often (Groq retired its whole llama-3.x lineup, hf-inference
+ * dropped chat entirely): when a default starts failing with a model error, check the
+ * provider's deprecations page and update this table plus PROVIDER_MODEL_OPTIONS below.
  */
 export const AI_MODELS = {
+    // Auto-tracks Google's newest Flash-Lite, so retirements of numbered IDs never break it.
     GEMINI: 'gemini-flash-lite-latest',
+    // llama-3.3-70b-versatile was shut down 2026-08-16; this is Groq's named replacement.
     GROQ: 'openai/gpt-oss-120b',
     HUGGINGFACE: 'Qwen/Qwen3.8-27B',
-    OPENROUTER: 'google/gemini-2.5-flash',
-    OLLAMA_CLOUD: 'deepseek-v3.2',
-    OLLAMA_LOCAL: 'qwen3:latest',
+    OPENROUTER: 'google/gemini-3.5-flash',
+    OLLAMA_CLOUD: 'deepseek-v4.1-flash',
+    OLLAMA_LOCAL: 'qwen3:14b',
 } as const;
 
 export type ProviderModelEntry = {
@@ -48,55 +51,27 @@ export type ProviderModelEntry = {
  */
 export const PROVIDER_MODEL_OPTIONS: Record<string, ProviderModelEntry[]> = {
     'Google Gemini': [
-        // Gemini 3.x — current generation. The two aliases auto-track the
-        // newest of each tier and also match the video-capability regex in
-        // GeminiProvider (ids starting "gemini-flash" do; "gemini-3.x" do not,
-        // which is why they are listed here explicitly).
+        // Every Gemini entry accepts the YouTube URL as a native video part (fileData).
+        // The two aliases auto-track the newest of each tier and also match the
+        // video-capability regex in GeminiProvider (ids starting "gemini-flash" do;
+        // "gemini-3.x" do not, which is why they are listed here explicitly).
         { name: 'gemini-flash-lite-latest', supportsAudioVideo: true },
         { name: 'gemini-flash-latest', supportsAudioVideo: true },
         { name: 'gemini-3.8-flash-lite', supportsAudioVideo: true },
         { name: 'gemini-3.8-flash', supportsAudioVideo: true },
         { name: 'gemini-3.7-flash', supportsAudioVideo: true },
         { name: 'gemini-3.6-flash', supportsAudioVideo: true },
-        { name: 'gemini-3.5-flash', supportsAudioVideo: true },
         { name: 'gemini-3.5-flash-lite', supportsAudioVideo: true },
 
-        // Gemini 2.5 Flash — previous generation price/performance
-        { name: 'gemini-2.5-flash', supportsAudioVideo: true },
-        { name: 'gemini-2.5-flash-preview-05-20', supportsAudioVideo: true },
-        { name: 'gemini-2.5-flash-lite-preview-06-17', supportsAudioVideo: true },
-        { name: 'gemini-2.5-flash-exp:free', supportsAudioVideo: true },
-
-        // Gemini 2.5 Pro — Highest quality
-        { name: 'gemini-2.5-pro', supportsAudioVideo: true },
-        { name: 'gemini-2.5-pro-preview-06-05', supportsAudioVideo: true },
-
-        // Gemini 2.0 Flash — Fast and capable
-        { name: 'gemini-2.0-flash', supportsAudioVideo: true },
-        { name: 'gemini-2.0-flash-lite', supportsAudioVideo: true },
-        { name: 'gemini-2.0-flash-thinking-exp:free', supportsAudioVideo: true },
-
-        // Gemini 2.0 Pro
-        { name: 'gemini-2.0-pro', supportsAudioVideo: true },
-
-        // Gemini 1.5 — Stable fallback
-        { name: 'gemini-1.5-pro', supportsAudioVideo: true },
-        { name: 'gemini-1.5-flash', supportsAudioVideo: true },
+        // Lighter / cheaper
+        { name: 'gemini-3.1-flash-lite', supportsAudioVideo: true },
+        { name: 'gemini-2.5-flash-lite', supportsAudioVideo: true },
     ],
 
     Groq: [
-        // gpt-oss-120b — OpenAI open-weights on Groq's LPU (RECOMMENDED).
-        // Groq retired its whole llama-3.x lineup; this is their current flagship.
+        // GPT-OSS — Groq's production text models (RECOMMENDED)
         { name: 'openai/gpt-oss-120b' },
         { name: 'openai/gpt-oss-20b' },
-
-        // Qwen 3.x — Multilingual, strong general chat
-        { name: 'qwen/qwen3.8-27b' },
-        { name: 'qwen/qwen3.6-27b' },
-
-        // Groq compound — tool-using agentic models
-        { name: 'groq/compound' },
-        { name: 'groq/compound-mini' },
     ],
 
     Ollama: [
@@ -134,23 +109,18 @@ export const PROVIDER_MODEL_OPTIONS: Record<string, ProviderModelEntry[]> = {
     ],
 
     'Ollama Cloud': [
-        // DeepSeek v3.2 — Best on cloud (RECOMMENDED)
-        { name: 'deepseek-v3.2' },
-        { name: 'deepseek-v3.2:70b' },
-        { name: 'deepseek-v3.2:32b' },
-        { name: 'deepseek-v3.2:coder' },
+        // DeepSeek v4.1 Flash — Best on cloud (RECOMMENDED)
+        { name: 'deepseek-v4.1-flash' },
 
-        // DeepSeek R1
-        { name: 'deepseek-r1:70b' },
-        { name: 'deepseek-r1:32b' },
+        // GPT-OSS
+        { name: 'gpt-oss:120b' },
+        { name: 'gpt-oss:20b' },
 
-        // Qwen 3 — Cloud optimized
-        { name: 'qwen3-coder:480b-cloud' },
-        { name: 'qwen3:32b' },
-
-        // Llama 3.2
-        { name: 'llama3.2-vision:90b' },
-        { name: 'llama3.2' },
+        // Other strong cloud models
+        { name: 'kimi-k3' },
+        { name: 'glm-5.4' },
+        { name: 'mistral-large-4' },
+        { name: 'gemma4:31b' },
     ],
 
     'Hugging Face': [
@@ -178,46 +148,32 @@ export const PROVIDER_MODEL_OPTIONS: Record<string, ProviderModelEntry[]> = {
     ],
 
     OpenRouter: [
-        // Gemini 2.5 Flash — Best value on OpenRouter (RECOMMENDED)
-        { name: 'google/gemini-2.5-flash', supportsAudioVideo: true },
-        { name: 'google/gemini-2.5-pro-exp:free', supportsAudioVideo: true },
-        { name: 'google/gemini-2.5-flash-exp:free', supportsAudioVideo: true },
+        // Gemini Flash — Best value on OpenRouter (RECOMMENDED)
+        { name: 'google/gemini-3.5-flash', supportsAudioVideo: true },
+        { name: 'google/gemini-3.7-flash', supportsAudioVideo: true },
+        { name: 'google/gemini-3.5-flash-lite', supportsAudioVideo: true },
 
-        // Claude 3.5 — Premium quality
-        { name: 'anthropic/claude-sonnet-4', supportsAudioVideo: true },
-        { name: 'anthropic/claude-3.5-sonnet', supportsAudioVideo: true },
-        { name: 'anthropic/claude-3.5-haiku', supportsAudioVideo: true },
+        // Claude — Premium quality
+        { name: 'anthropic/claude-sonnet-5', supportsAudioVideo: true },
+        { name: 'anthropic/claude-haiku-5.5', supportsAudioVideo: true },
 
-        // GPT-4o — OpenAI flagship
-        { name: 'openai/gpt-4o', supportsAudioVideo: true },
-        { name: 'openai/gpt-4o-mini', supportsAudioVideo: true },
+        // OpenAI
+        { name: 'openai/gpt-5-mini', supportsAudioVideo: true },
+        { name: 'openai/gpt-oss-120b' },
 
-        // Llama 3.3 — Open weights, strong performance
-        { name: 'meta-llama/llama-3.3-70b-instruct' },
-        { name: 'meta-llama/llama-3.2-90b-vision-instruct', supportsAudioVideo: true },
-        { name: 'meta-llama/llama-3.2-11b-vision-instruct', supportsAudioVideo: true },
-
-        // DeepSeek — Reasoning
-        { name: 'deepseek/deepseek-r1' },
+        // Open weights
         { name: 'deepseek/deepseek-chat' },
-
-        // Qwen — Multilingual + code
-        { name: 'qwen/qwen-2.5-72b-instruct' },
-        { name: 'qwen/qwq-32b-preview' },
-        { name: 'qwen/qwen-2-vl-72b-instruct', supportsAudioVideo: true },
-
-        // Mistral
-        { name: 'mistralai/mistral-large' },
+        { name: 'qwen/qwen3.6-27b' },
+        { name: 'meta-llama/llama-3.3-70b-instruct' },
+        { name: 'mistralai/mistral-large-2512' },
 
         // Free tier
-        { name: 'meta-llama/llama-3.1-8b-instruct:free' },
-        { name: 'google/gemma-2-9b-it:free' },
-        { name: 'qwen/qwen-2.5-7b-instruct:free' },
+        { name: 'google/gemma-4-31b-it:free' },
+        { name: 'z-ai/glm-5.3:free' },
     ],
 };
 
 export const TIMEOUTS = {
     FILE_CREATION_WAIT: 300,
-    FOCUS_DELAY: 150,
     REPAINT_DELAY: 50,
 } as const;

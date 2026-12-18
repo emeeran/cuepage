@@ -27,6 +27,7 @@ const {
     TFile,
     TFolder,
     Modal,
+    Scope,
     addIcon,
     createMockTFile,
     debounce,
@@ -382,30 +383,79 @@ describe('obsidian mock — UI primitives', () => {
         expect(menu.hide()).toBe(menu);
     });
 
-    it('builds Setting components fluently', () => {
+    it('builds Setting components fluently, returning the Setting (not the component) for chaining', () => {
         const container = document.createElement('div');
-        const setting = new Setting(container) as unknown as {
-            setName: (name: string) => unknown;
-            setDesc: (desc: string) => unknown;
-            addText: (cb: (component: { inputEl: HTMLInputElement }) => void) => unknown;
-            addButton: (cb: (component: { buttonEl: HTMLButtonElement }) => void) => unknown;
-        };
-        // Real Obsidian returns the Setting itself and hands each component to
-        // the callback — the mock now honors that contract.
+        const setting = new Setting(container);
         expect(setting.setName('Provider')).toBe(setting);
         expect(setting.setDesc('Pick a provider')).toBe(setting);
 
-        let text: { inputEl: HTMLInputElement } | undefined;
-        expect(setting.addText(component => (text = component))).toBe(setting);
+        let text: { inputEl: HTMLElement } | undefined;
+        let button: { buttonEl: HTMLElement } | undefined;
+        expect(setting.addText(c => (text = c))).toBe(setting);
+        expect(setting.addButton(c => (button = c))).toBe(setting);
         expect(text?.inputEl).toBeInstanceOf(HTMLInputElement);
-
-        let button: { buttonEl: HTMLButtonElement } | undefined;
-        expect(setting.addButton(component => (button = component))).toBe(setting);
         expect(button?.buttonEl).toBeInstanceOf(HTMLButtonElement);
 
-        // The built components land in the setting's DOM, inside the parent.
-        expect(container.querySelector('.setting-item-name')?.textContent).toBe('Provider');
-        expect(container.querySelector('.setting-item')?.querySelector('input')).toBe(text?.inputEl);
+        // Rendered as Obsidian lays a setting out.
+        expect(container.querySelector('.setting-item .setting-item-name')?.textContent).toBe('Provider');
+        expect(container.querySelector('.setting-item .setting-item-description')?.textContent).toBe('Pick a provider');
+        expect(container.querySelectorAll('.setting-item-control > *')).toHaveLength(2);
+    });
+
+    it('fires component onChange / onClick on user events only, never on setValue', () => {
+        const setting = new Setting(document.createElement('div'));
+        const seen: unknown[] = [];
+        let text!: { inputEl: HTMLInputElement };
+        let toggle!: { toggleEl: HTMLElement; getValue: () => boolean };
+        let dropdown!: { selectEl: HTMLSelectElement };
+        let slider!: { sliderEl: HTMLInputElement };
+        let button!: { buttonEl: HTMLButtonElement };
+        setting
+            .addText(c => (text = c.setValue('a').onChange(v => seen.push(['text', v]))))
+            .addToggle(c => (toggle = c.setValue(true).onChange(v => seen.push(['toggle', v]))))
+            .addDropdown(
+                c =>
+                    (dropdown = c
+                        .addOption('x', 'X')
+                        .addOption('y', 'Y')
+                        .setValue('x')
+                        .onChange(v => seen.push(['dd', v]))),
+            )
+            .addSlider(
+                c =>
+                    (slider = c
+                        .setLimits(0, 10, 1)
+                        .setValue(3)
+                        .onChange(v => seen.push(['slider', v]))),
+            )
+            .addButton(c => (button = c.setButtonText('Go').onClick(() => seen.push(['button']))));
+        expect(seen).toEqual([]); // setValue never fires onChange
+
+        text.inputEl.value = 'b';
+        text.inputEl.dispatchEvent(new Event('input'));
+        toggle.toggleEl.click();
+        dropdown.selectEl.value = 'y';
+        dropdown.selectEl.dispatchEvent(new Event('change'));
+        slider.sliderEl.value = '7';
+        slider.sliderEl.dispatchEvent(new Event('change'));
+        button.buttonEl.click();
+
+        expect(seen).toEqual([['text', 'b'], ['toggle', false], ['dd', 'y'], ['slider', 7], ['button']]);
+        expect(toggle.getValue()).toBe(false);
+        expect(toggle.toggleEl.classList.contains('is-enabled')).toBe(false);
+        expect(button.buttonEl.textContent).toBe('Go');
+    });
+
+    it("runs a PluginSettingTab subclass's display() and gives it a containerEl", () => {
+        class Tab extends PluginSettingTab {
+            display(): void {
+                this.containerEl.createDiv({ text: 'rendered' });
+            }
+        }
+        const tab = new Tab(new MockApp(), { id: 'p' });
+        tab.display();
+        expect(tab.containerEl.textContent).toBe('rendered');
+        expect(tab.plugin).toEqual({ id: 'p' });
     });
 
     it('exposes the desktop Platform defaults', () => {
@@ -465,5 +515,186 @@ describe('obsidian mock — debounce', () => {
         debounced('immediate');
         debounced.run();
         expect(callback).toHaveBeenCalledWith('immediate');
+    });
+});
+
+describe('obsidian mock — Modal lifecycle, Scope and workspace events', () => {
+    it("runs a subclass's onOpen / onClose overrides (prototype methods, not fields)", () => {
+        const calls: string[] = [];
+        class Sub extends Modal {
+            onOpen(): void {
+                calls.push('open');
+            }
+            onClose(): void {
+                calls.push('close');
+            }
+        }
+        const modal = new Sub(new MockApp());
+        modal.open();
+        modal.close();
+        expect(calls).toEqual(['open', 'close']);
+    });
+
+    it('gives each modal its own Scope and supports setTitle / setContent', () => {
+        const a = new Modal(new MockApp());
+        const b = new Modal(new MockApp());
+        expect(a.scope).toBeInstanceOf(Scope);
+        expect(a.scope).not.toBe(b.scope);
+        expect(a.setTitle('Hello').titleEl.textContent).toBe('Hello');
+        expect(a.setContent('Body').contentEl.textContent).toBe('Body');
+    });
+
+    it('records Scope bindings verbatim (Mod is not resolved) and fires them by modifiers + key', () => {
+        const scope = new Scope();
+        const handler = jest.fn(() => false);
+        scope.register(['Shift', 'Mod'], 'v', handler);
+
+        expect(scope.keys[0]?.modifiers).toEqual(['Shift', 'Mod']);
+        expect(scope.trigger(['Mod', 'Shift'], 'V')).toBe(false); // modifier order + key case are ignored
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(scope.trigger(['Ctrl', 'Shift'], 'v')).toBeUndefined(); // Ctrl is not Mod
+        expect(scope.trigger([], 'v')).toBeUndefined();
+    });
+
+    it('unregisters a Scope binding', () => {
+        const scope = new Scope();
+        const ref = scope.register([], 'Escape', () => false);
+        scope.unregister(ref);
+        expect(scope.trigger([], 'Escape')).toBeUndefined();
+    });
+
+    it('delivers workspace events to subscribers until offref / off', () => {
+        const { workspace } = new MockApp();
+        const a = jest.fn();
+        const b = jest.fn();
+        const refA = workspace.on('css-change', a);
+        workspace.on('css-change', b);
+
+        workspace.trigger('css-change', 'payload');
+        expect(a).toHaveBeenCalledWith('payload');
+        expect(b).toHaveBeenCalledTimes(1);
+
+        workspace.offref(refA);
+        workspace.off('css-change', b);
+        workspace.trigger('css-change');
+        expect(a).toHaveBeenCalledTimes(1);
+        expect(b).toHaveBeenCalledTimes(1);
+        expect(workspace.listenerCount('css-change')).toBe(0);
+    });
+});
+
+/** The Obsidian DOM helpers installed by tests/setup.ts (see __mocks__/obsidian-dom.ts). */
+describe('obsidian mock — DOM helpers', () => {
+    type Obs = HTMLElement & {
+        createEl: (tag: string, info?: unknown, cb?: (el: HTMLElement) => void) => HTMLElement;
+        createDiv: (info?: unknown) => HTMLDivElement;
+        createSpan: (info?: unknown) => HTMLSpanElement;
+        createSvg: (tag: string, info?: unknown) => SVGElement;
+        empty: () => void;
+        detach: () => void;
+        appendText: (t: string) => void;
+        setText: (t: string | DocumentFragment) => void;
+        getText: () => string;
+        addClass: (...c: string[]) => void;
+        removeClass: (...c: string[]) => void;
+        toggleClass: (c: string | string[], v: boolean) => void;
+        hasClass: (c: string) => boolean;
+        setAttr: (n: string, v: string | number | boolean | null) => void;
+        getAttr: (n: string) => string | null;
+        find: (s: string) => Element | null;
+        findAll: (s: string) => Element[];
+        show: () => void;
+        hide: () => void;
+        isShown: () => boolean;
+        setCssProps: (p: Record<string, string>) => void;
+    };
+    const root = (): Obs => {
+        const el = document.createElement('div') as Obs;
+        document.body.appendChild(el);
+        return el;
+    };
+
+    it('createEl applies DomElementInfo, appends to the receiver and runs the callback', () => {
+        const parent = root();
+        const seen = jest.fn();
+        const input = parent.createEl(
+            'input',
+            {
+                cls: ['a', 'b c'],
+                attr: { 'aria-label': 'URL', gone: null },
+                type: 'url',
+                placeholder: 'p',
+                value: 'v',
+                title: 't',
+            },
+            seen,
+        ) as HTMLInputElement;
+
+        expect(input.parentElement).toBe(parent);
+        expect([...input.classList]).toEqual(['a', 'b', 'c']);
+        expect(input.getAttribute('aria-label')).toBe('URL');
+        expect(input.hasAttribute('gone')).toBe(false);
+        expect(input.type).toBe('url');
+        expect(input.placeholder).toBe('p');
+        expect(input.value).toBe('v');
+        expect(input.title).toBe('t');
+        expect(seen).toHaveBeenCalledWith(input);
+    });
+
+    it('createDiv / createSpan take the cls string shorthand; prepend inserts first', () => {
+        const parent = root();
+        parent.createDiv('second');
+        const first = parent.createSpan({ cls: 'first', text: 'hi', prepend: true });
+        expect(parent.firstElementChild).toBe(first);
+        expect(first.textContent).toBe('hi');
+        expect(parent.lastElementChild?.className).toBe('second');
+    });
+
+    it('createSvg makes an SVG-namespaced element', () => {
+        expect(root().createSvg('svg').namespaceURI).toBe('http://www.w3.org/2000/svg');
+    });
+
+    it('provides the global createEl / createDiv / createFragment', () => {
+        const g = globalThis as unknown as {
+            createDiv: (info?: unknown) => HTMLDivElement;
+            createFragment: (cb: (f: DocumentFragment) => void) => DocumentFragment;
+        };
+        expect(g.createDiv('x').className).toBe('x');
+        const fragment = g.createFragment(f => f.appendChild(document.createElement('b')));
+        expect(fragment.childNodes).toHaveLength(1);
+    });
+
+    it('supports the class, text, attribute, query and visibility helpers', () => {
+        const el = root();
+        el.addClass('a', 'b');
+        el.removeClass('a');
+        el.toggleClass('c', true);
+        expect(el.hasClass('b') && el.hasClass('c') && !el.hasClass('a')).toBe(true);
+
+        el.setText('one');
+        el.appendText(' two');
+        expect(el.getText()).toBe('one two');
+
+        el.setAttr('data-x', 1);
+        expect(el.getAttr('data-x')).toBe('1');
+        el.setAttr('data-x', null);
+        expect(el.getAttr('data-x')).toBeNull();
+
+        el.empty();
+        expect(el.childNodes).toHaveLength(0);
+        el.createSpan('k');
+        expect(el.find('.k')).toBeTruthy();
+        expect(el.findAll('span')).toHaveLength(1);
+
+        el.hide();
+        expect(el.isShown()).toBe(false);
+        el.show();
+        expect(el.isShown()).toBe(true);
+
+        el.setCssProps({ '--w': '50%' });
+        expect(el.style.getPropertyValue('--w')).toBe('50%');
+
+        el.detach();
+        expect(el.isConnected).toBe(false);
     });
 });

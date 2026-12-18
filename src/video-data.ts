@@ -182,7 +182,7 @@ export class YouTubeVideoService {
         } catch (error) {
             // A cancelled run unwinds as a cancellation, not as a friendly error.
             if (error instanceof RequestAbortedError) throw error;
-            throw new Error(`Failed to fetch video data: ${(error as Error).message}`);
+            throw new Error(`Failed to fetch video data: ${(error as Error).message}`, { cause: error });
         }
     }
 
@@ -224,7 +224,9 @@ export class YouTubeVideoService {
                     title: pageData.title ?? `YouTube Video (${videoId})`,
                     description: pageData.description,
                     duration: pageData.duration,
-                    thumbnail: `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`,
+                    // hqdefault exists for every video (and is what oEmbed returns);
+                    // maxresdefault only for 720p+ uploads — others get a grey 404 placeholder.
+                    thumbnail: `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
                     channelName: pageData.channelName,
                     publishedAt: pageData.publishedAt,
                 };
@@ -268,7 +270,8 @@ export class YouTubeVideoService {
                 duration?: number;
                 publishedAt?: string;
             } = {
-                title: data.title ?? 'Unknown Title',
+                // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty title falls back too
+                title: data.title || 'Unknown Title',
                 thumbnail: data.thumbnail_url,
                 author_name: data.author_name,
             };

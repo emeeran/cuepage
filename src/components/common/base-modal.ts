@@ -1,8 +1,6 @@
 import { DOMUtils } from '../../dom';
 import { MODAL_CSS_CLASSES, TIMEOUTS } from '../../constants/index';
-import { ModalEvents } from '../../types';
 import { App, Modal } from 'obsidian';
-import { logger } from '../../services/logger';
 
 /**
  * Base modal class with shared functionality and consistent styling
@@ -14,7 +12,6 @@ import { logger } from '../../services/logger';
  */
 
 export abstract class BaseModal extends Modal {
-    protected events: Partial<ModalEvents> = {};
     private isDisposed = false;
 
     constructor(app: App) {
@@ -84,114 +81,6 @@ export abstract class BaseModal extends Modal {
         }
 
         return button;
-    }
-
-    /**
-     * Create standardized input with conflict prevention and accessibility
-     */
-    protected createInput(container: HTMLElement, type: string, placeholder?: string): HTMLInputElement {
-        const input = container.createEl('input', {
-            type,
-            placeholder,
-        });
-
-        // Styling (width/padding/border) comes from `.ytc-modal-input` in styles.css
-        input.addClass(MODAL_CSS_CLASSES.input);
-        input.setAttribute('data-plugin', 'youtube-clipper');
-
-        // Accessibility: add ARIA labels if placeholder exists
-        if (placeholder) {
-            input.setAttribute('aria-label', placeholder);
-        }
-
-        return input;
-    }
-
-    /**
-     * Set up keyboard event handlers
-     */
-    protected setupKeyHandlers(onEnter: () => void | Promise<void>, onEscape?: () => void | Promise<void>): void {
-        const wrappedOnEnter = async () => {
-            try {
-                await onEnter();
-            } catch (error) {
-                // Submit handlers surface their own Notices; log so failures are never invisible.
-                logger.warn(
-                    `Modal Enter handler failed: ${error instanceof Error ? error.message : String(error)}`,
-                    'Modal',
-                );
-            }
-        };
-
-        const wrappedOnEscape = onEscape
-            ? async () => {
-                  try {
-                      await onEscape();
-                  } catch (error) {
-                      logger.warn(
-                          `Modal Escape handler failed: ${error instanceof Error ? error.message : String(error)}`,
-                          'Modal',
-                      );
-                  }
-              }
-            : undefined;
-
-        DOMUtils.setupModalKeyHandlers(this.contentEl, wrappedOnEnter, wrappedOnEscape);
-    }
-
-    /**
-     * Focus element with delay for better UX
-     */
-    protected focusElement(element: HTMLElement, delay = TIMEOUTS.FOCUS_DELAY): void {
-        setTimeout(() => {
-            element.focus();
-        }, delay);
-    }
-
-    /**
-     * Set up event handlers
-     */
-    protected setEvents(events: Partial<ModalEvents>): void {
-        this.events = events;
-    }
-
-    /**
-     * Show custom styled confirmation dialog before closing
-     * This uses our custom ConfirmationModal instead of the native browser confirm()
-     * for better accessibility and UX.
-     *
-     * Note: This is now synchronous for backwards compatibility with existing callers,
-     * but returns a boolean immediately. For async confirmation with proper modal,
-     * use showConfirmationModal() instead.
-     */
-    protected confirmClose(message: string): boolean {
-        // For backward compatibility, return a synchronous value.
-        // However, in practice, you should use showConfirmationModal() for the full async experience.
-        // This fallback uses native confirm() only if needed.
-        // eslint-disable-next-line no-alert
-        return confirm(message);
-    }
-
-    /**
-     * Show a custom accessible confirmation modal and wait for user response.
-     * Preferred method for confirmation dialogs (async, fully accessible).
-     */
-    protected async showConfirmationModal(
-        title: string,
-        message: string,
-        confirmText = 'Confirm',
-        cancelText = 'Cancel',
-        isDangerous = false,
-    ): Promise<boolean> {
-        const { ConfirmationModal } = await import('./confirmation-modal');
-        const modal = new ConfirmationModal(this.app, {
-            title,
-            message,
-            confirmText,
-            cancelText,
-            isDangerous,
-        });
-        return modal.openAndWait();
     }
 
     /**

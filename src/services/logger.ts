@@ -62,3 +62,6 @@ function stringifyLogData(data: Record<string, unknown>): string {
         return '<unserializable log data>';
     }
 }
+
+/** The message of anything thrown — for log data, where `catch (error)` is `unknown`. */
+export const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));

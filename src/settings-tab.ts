@@ -8,6 +8,7 @@ import { App, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
 import { handleError } from './services/error-handler';
 import { FORMAT_META } from './templates/format-templates';
 import { FORMAT_ORDER } from './components/features/youtube/youtube-modal-utils';
+import { errorMessage, logger } from './services/logger';
 
 interface PluginWithSettings extends Plugin {
     settings: YouTubePluginSettings;
@@ -65,9 +66,6 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         // events: feedback is patched into it in place rather than triggering a
         // full rebuild (which would drop focus mid-keystroke).
         this.validationBox = containerEl.createDiv({ cls: `${CSS_PREFIX}-validation` });
-        this.validationBox.style.cssText =
-            'display: flex; flex-direction: column; gap: 4px; margin: 8px 0 12px; ' +
-            'font-size: 12px; line-height: 1.4;';
         this.renderValidationFeedback();
 
         // Two-column grid
@@ -148,10 +146,11 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 dropdown.remove();
                 this.importSettings();
             });
+            // Anchored under the button: only the coordinates are computed here;
+            // `.ytc-settings-mini-menu` positions itself from these variables.
             const rect = manageBtn.getBoundingClientRect();
-            dropdown.style.position = 'fixed';
-            dropdown.style.top = `${rect.bottom + 4}px`;
-            dropdown.style.right = `${window.innerWidth - rect.right}px`;
+            dropdown.style.setProperty('--ytc-menu-top', `${rect.bottom + 4}px`);
+            dropdown.style.setProperty('--ytc-menu-right', `${window.innerWidth - rect.right}px`);
             setTimeout(() => {
                 document.addEventListener('click', function dismiss(ev) {
                     if (!dropdown.contains(ev.target as Node)) {
@@ -184,7 +183,6 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 name: 'Gemini',
                 icon: '✦',
                 placeholder: 'AIzaSy...',
-                color: '#4285f4',
                 key: 'geminiApiKey' as const,
                 validate: async (key: string) => {
                     // Send the key as a header (matches the provider path) so it
@@ -199,7 +197,6 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 name: 'Groq',
                 icon: '⚡',
                 placeholder: 'gsk_...',
-                color: '#f55036',
                 key: 'groqApiKey' as const,
                 validate: async (key: string) => {
                     const res = await fetch('https://api.groq.com/openai/v1/models', {
@@ -212,7 +209,6 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 name: 'HuggingFace',
                 icon: '🤗',
                 placeholder: 'hf_...',
-                color: '#ffcc00',
                 key: 'huggingFaceApiKey' as const,
                 validate: async (key: string) => {
                     const res = await fetch('https://huggingface.co/api/whoami-v2', {
@@ -225,7 +221,6 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 name: 'OpenRouter',
                 icon: '🔀',
                 placeholder: 'sk-or-...',
-                color: '#6366f1',
                 key: 'openRouterApiKey' as const,
                 validate: async (key: string) => {
                     const res = await fetch('https://openrouter.ai/api/v1/models', {
@@ -238,7 +233,6 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 name: 'Ollama',
                 icon: '🦙',
                 placeholder: 'cloud only',
-                color: '#6b7280',
                 key: 'ollamaApiKey' as const,
                 validate: async (key: string) => {
                     const endpoint = this.settings.ollamaEndpoint;
@@ -273,7 +267,6 @@ export class YouTubeSettingsTab extends PluginSettingTab {
             name: string;
             icon: string;
             placeholder: string;
-            color: string;
             key: 'geminiApiKey' | 'groqApiKey' | 'ollamaApiKey' | 'huggingFaceApiKey' | 'openRouterApiKey';
             validate: (key: string) => Promise<void>;
         },
@@ -283,8 +276,8 @@ export class YouTubeSettingsTab extends PluginSettingTab {
 
         // Left: icon + name + status dot
         const left = card.createDiv({ cls: `${CSS_PREFIX}-api-card-left` });
-        const iconEl = left.createSpan({ cls: `${CSS_PREFIX}-api-icon`, text: opts.icon });
-        iconEl.style.color = opts.color;
+        // Brand colour per provider lives in styles.css (`.ytc-settings-api-icon.is-<field>`).
+        left.createSpan({ cls: `${CSS_PREFIX}-api-icon is-${opts.key}`, text: opts.icon });
         left.createSpan({ cls: `${CSS_PREFIX}-api-name`, text: opts.name });
         const dot = left.createSpan({ cls: `${CSS_PREFIX}-api-dot ${hasKey ? 'has-key' : 'no-key'}` });
         dot.title = hasKey ? 'Key configured' : 'No key';
@@ -344,7 +337,9 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 testBtn.classList.add('is-valid');
                 dot.className = `${CSS_PREFIX}-api-dot has-key`;
                 this.showToast(`${opts.name} valid`, 'success');
-            } catch {
+            } catch (error) {
+                // `validate` throws `HTTP <status>` or a network error — the key is never in the message.
+                logger.warn('API key test failed', 'Settings', { provider: opts.name, error: errorMessage(error) });
                 testBtn.textContent = '✗';
                 testBtn.classList.add('is-error');
                 this.showToast(`${opts.name} failed`, 'error');
@@ -389,7 +384,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                     .addOption('quality', '✨ Quality')
                     .setValue(this.settings.performanceMode || 'balanced')
                     .onChange(async value => {
-                        await this.updateSetting('performanceMode', value as 'fast' | 'balanced' | 'quality');
+                        await this.updateSetting('performanceMode', value);
                     }),
             );
     }
@@ -402,7 +397,6 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         help.textContent =
             'The transcript, video metadata, and formatting rules are added automatically — ' +
             'write only the extra instructions you want for a format.';
-        help.style.cssText = 'font-size: 12px; color: var(--text-muted); margin-bottom: 8px;';
 
         FORMAT_ORDER.forEach(format => this.createTemplateEditor(content, format));
     }
@@ -425,8 +419,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                         this.updateCustomPrompt(format, value);
                         this.schedulePromptSave(format, value);
                     });
-                text.inputEl.style.cssText =
-                    'width: 100%; min-height: 88px; font-family: var(--font-monospace); font-size: 12px;';
+                text.inputEl.addClass(`${CSS_PREFIX}-template-input`);
                 text.inputEl.maxLength = MAX_CUSTOM_PROMPT_LENGTH;
                 text.inputEl.addEventListener('blur', () => this.flushPromptSave(format));
                 return text;
@@ -770,18 +763,16 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         }
         box.empty();
 
-        if (this.validationErrors.length === 0 && this.validationWarnings.length === 0) {
-            box.style.display = 'none';
+        const isEmpty = this.validationErrors.length === 0 && this.validationWarnings.length === 0;
+        box.classList.toggle('is-empty', isEmpty);
+        if (isEmpty) {
             return;
         }
-        box.style.display = 'flex';
 
         const render = (messages: string[], cls: string, icon: string): void => {
             messages.forEach(message => {
                 const row = box.createDiv({ cls: `${CSS_PREFIX}-validation-row ${cls}` });
-                row.style.cssText = 'display: flex; gap: 6px; align-items: baseline;';
-                const iconEl = row.createSpan({ text: icon });
-                iconEl.style.flex = '0 0 auto';
+                row.createSpan({ cls: `${CSS_PREFIX}-validation-icon`, text: icon });
                 row.createSpan({ text: message });
             });
         };
@@ -870,7 +861,8 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                     this.display();
                     this.showToast('Imported', 'success');
                 }
-            } catch {
+            } catch (error) {
+                logger.warn('Settings import failed', 'Settings', { error: errorMessage(error) });
                 this.showToast('Import failed', 'error');
             }
         });
@@ -946,8 +938,8 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         try {
             const stored = localStorage.getItem(this.SECTION_STATES_KEY);
             if (stored) Object.entries(JSON.parse(stored)).forEach(([k, v]) => this.sectionStates.set(k, Boolean(v)));
-        } catch {
-            /* use defaults */
+        } catch (error) {
+            logger.debug('Could not read section states — using defaults', 'Settings', { error: errorMessage(error) });
         }
     }
 
@@ -958,8 +950,8 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 states[k] = v;
             });
             localStorage.setItem(this.SECTION_STATES_KEY, JSON.stringify(states));
-        } catch {
-            /* silently fail */
+        } catch (error) {
+            logger.debug('Could not save section states', 'Settings', { error: errorMessage(error) });
         }
     }
 }

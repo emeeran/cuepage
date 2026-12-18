@@ -1,7 +1,7 @@
+import type { HttpErrorCopy } from './error-utils';
 import { AI_MODELS, API_ENDPOINTS } from '../constants/index';
 import { BaseAIProvider } from './base';
 import type { AIRequestOptions } from '../types';
-import { extractRetryTime, sanitizeRemoteMessage } from './error-utils';
 
 /**
  * Hugging Face provider implementation, speaking to HF's OpenAI-compatible
@@ -14,18 +14,6 @@ import { extractRetryTime, sanitizeRemoteMessage } from './error-utils';
  */
 
 const HUGGINGFACE_MODELS_URL = 'https://router.huggingface.co/v1/models';
-
-/**
- * Pull the human-readable message out of a router error body. The router
- * nests it (`{ error: { message, code } }`); some endpoints still return a
- * flat string (`{ error: "..." }`), so accept both.
- */
-function extractRouterErrorMessage(errorData: unknown): string {
-    const error = (errorData as { error?: unknown })?.error;
-    if (typeof error === 'string') return error;
-    const message = (error as { message?: unknown } | undefined)?.message;
-    return typeof message === 'string' ? message : '';
-}
 
 /**
  * The router only serves models that at least one partner provider has
@@ -42,42 +30,6 @@ function isModelChoiceError(lower: string): boolean {
     );
 }
 
-/**
- * Extract clean error message from HuggingFace router response.
- * The body is server-controlled, so it is sanitized before it can reach a
- * user-facing notice.
- */
-function formatHuggingFaceError(rawMessage: string): string {
-    const message = sanitizeRemoteMessage(rawMessage);
-    const lower = message.toLowerCase();
-    const retryInfo = extractRetryTime(message);
-
-    if (lower.includes('rate limit')) {
-        return `Hugging Face rate limit reached.${retryInfo}`;
-    }
-
-    if (lower.includes('loading')) {
-        return 'Model is loading. Wait ~20s and try again.';
-    }
-
-    if (lower.includes('paused')) {
-        return 'Model endpoint is paused. Try a different model like Qwen/Qwen3.8-27B';
-    }
-
-    if (lower.includes('quota')) {
-        return `Hugging Face quota exceeded.${retryInfo}`;
-    }
-
-    if (isModelChoiceError(lower)) {
-        return (
-            'This model is not available on the Hugging Face router. ' +
-            'Pick another model in settings (refresh the model list) — e.g. Qwen/Qwen3.8-27B.'
-        );
-    }
-
-    return message || 'Hugging Face API error';
-}
-
 type RouterModelEntry = {
     id?: string;
     providers?: Array<{ status?: string }>;
@@ -86,9 +38,35 @@ type RouterModelEntry = {
 
 export class HuggingFaceProvider extends BaseAIProvider {
     readonly name = 'Hugging Face';
+    protected readonly httpErrorCopy: HttpErrorCopy = {
+        keysUrl: 'huggingface.co/settings/tokens',
+        billingUrl: 'huggingface.co/settings/billing',
+        // Hugging Face reports model state in the message, under several statuses.
+        any: ({ remoteMessage, body }) => {
+            const message = remoteMessage.toLowerCase();
+            const wait = Number((body as { estimated_time?: unknown } | null)?.estimated_time);
+            if (message.includes('loading') || Number.isFinite(wait)) {
+                return `Hugging Face: Model is loading. Wait ${Math.ceil(Number.isFinite(wait) ? wait : 20)}s and try again.`;
+            }
+            if (message.includes('paused')) {
+                return `Hugging Face: This model endpoint is paused. Try a different model, e.g. ${AI_MODELS.HUGGINGFACE}.`;
+            }
+            if (isModelChoiceError(message)) {
+                return (
+                    'Hugging Face: This model is not available on the Hugging Face router. Pick another model ' +
+                    `in settings (refresh the model list) — e.g. ${AI_MODELS.HUGGINGFACE}.`
+                );
+            }
+            return undefined;
+        },
+        status: {
+            403: () => 'Hugging Face: Access denied. The model may be gated — accept its terms on huggingface.co.',
+            404: () => `Hugging Face: Model not found: ${this._model}. Check the name on huggingface.co.`,
+        },
+    };
 
     constructor(apiKey: string, model?: string, timeout?: number) {
-        // Default to Qwen3.8-27B — verified live on the router end-to-end.
+        // Default from AI_MODELS (verified against the router's live catalog).
         super(apiKey, model ?? AI_MODELS.HUGGINGFACE, timeout);
     }
 
@@ -119,7 +97,6 @@ export class HuggingFaceProvider extends BaseAIProvider {
         );
     }
 
-    // eslint-disable-next-line complexity, max-lines-per-function
     async process(prompt: string, options?: AIRequestOptions): Promise<string> {
         try {
             this.requireApiKey('Hugging Face API key is required. Get one at huggingface.co/settings/tokens');
@@ -141,48 +118,7 @@ export class HuggingFaceProvider extends BaseAIProvider {
                 options,
             );
 
-            // Check if response is HTML (error page) instead of JSON
-            const contentType = response.headers.get('content-type') ?? '';
-            if (contentType.includes('text/html')) {
-                if (response.status === 401) {
-                    throw new Error('Hugging Face API key is invalid or expired.');
-                }
-                throw new Error(`Hugging Face returned an error page (${response.status}). Check your API key.`);
-            }
-
-            if (response.status === 401) {
-                throw new Error('Hugging Face API key is invalid. Please check your token.');
-            }
-
-            if (response.status === 400) {
-                const errorData = await this.safeJsonParse(response);
-                throw new Error(formatHuggingFaceError(extractRouterErrorMessage(errorData)));
-            }
-
-            if (response.status === 403) {
-                throw new Error('Hugging Face access denied. Accept model terms at huggingface.co');
-            }
-
-            if (response.status === 404) {
-                throw new Error(`Model not found: ${this._model}. Check the model name at huggingface.co`);
-            }
-
-            if (response.status === 429) {
-                const errorData = await this.safeJsonParse(response);
-                throw new Error(formatHuggingFaceError(extractRouterErrorMessage(errorData)));
-            }
-
-            if (response.status === 503) {
-                const errorData = await this.safeJsonParse(response);
-                const estimatedTime = (errorData as { estimated_time?: number })?.estimated_time ?? 20;
-                throw new Error(`Model is loading. Wait ${Math.ceil(estimatedTime)}s and try again.`);
-            }
-
-            if (!response.ok) {
-                const errorData = await this.safeJsonParse(response);
-                const errorMsg = sanitizeRemoteMessage(extractRouterErrorMessage(errorData) || response.statusText);
-                throw new Error(`Hugging Face error (${response.status}): ${errorMsg}`);
-            }
+            await this.handleAPIError(response);
 
             const data = await response.json();
             return this.extractContent(data);
@@ -191,11 +127,11 @@ export class HuggingFaceProvider extends BaseAIProvider {
                 // Only a caller cancellation reaches this branch as an abort —
                 // `fetchGeneration` already labelled its own timeouts.
                 if (error.name === 'TimeoutError' || error.name === 'AbortError') {
-                    throw new Error('Request cancelled.');
+                    throw new Error('Request cancelled.', { cause: error });
                 }
                 throw error;
             }
-            throw new Error(`Hugging Face processing failed: ${error}`);
+            throw new Error(`Hugging Face processing failed: ${error}`, { cause: error });
         }
     }
 

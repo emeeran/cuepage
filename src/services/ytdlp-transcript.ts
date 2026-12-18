@@ -104,7 +104,7 @@ export class YtDlpTranscriptService {
         // Attempt 2: ALL tracks, for when the preferred language doesn't exist.
         const attempts = [[...baseArgs, '--sub-langs', `${lang},${lang}-orig`], baseArgs];
 
-        let available = false;
+        let available: boolean;
         try {
             available = (await this.run(binary, ['--version'], signal)).exitCode === 0;
         } catch (error) {
@@ -125,7 +125,7 @@ export class YtDlpTranscriptService {
             // 429s, and an immediate retry hits the same throttle.
             if (index > 0) await this.pauseBetweenAttempts(signal);
             const args = attempts[index]!;
-            let runFailed = false;
+            let runFailed: boolean;
             let stderrTail = '';
             try {
                 const outcome = await this.run(binary, [...args, videoUrl], signal);
@@ -344,7 +344,7 @@ export class YtDlpTranscriptService {
             const duration = Math.max(0, toSeconds(endRaw!) - start);
             const previous = segments[segments.length - 1];
             // Auto-generated VTT rolls each cue's text forward — keep only new words.
-            if (previous && previous.text === text) continue;
+            if (previous?.text === text) continue;
             segments.push({ start, duration, text });
         }
         return this.asResult(segments, lang);

@@ -1,3 +1,4 @@
+import type { HttpErrorCopy } from './error-utils';
 import { AI_MODELS } from '../constants/index';
 import { BaseAIProvider } from './base';
 import type { AIRequestOptions } from '../types';
@@ -41,6 +42,15 @@ export function resolveOllamaApiBase(endpoint?: string): string {
 
 export class OllamaProvider extends BaseAIProvider {
     readonly name: string = 'Ollama';
+    protected readonly httpErrorCopy: HttpErrorCopy = {
+        keysUrl: 'ollama.com/settings',
+        status: {
+            401: () => this.describeAuthFailure(),
+            404: () => this.describeModelNotFound(),
+            // Ollama's 500 body is the useful part ("model requires more system memory", …).
+            500: ({ remoteMessage }) => `${this.name}: ${remoteMessage || 'Server error'}`,
+        },
+    };
 
     private readonly apiBaseUrl: string;
 
@@ -96,7 +106,7 @@ export class OllamaProvider extends BaseAIProvider {
                 options,
             );
 
-            await this.throwIfOllamaError(response);
+            await this.handleAPIError(response);
 
             const data = await response.json();
             if (!this.validateResponse(data, ['response'])) {
@@ -108,23 +118,6 @@ export class OllamaProvider extends BaseAIProvider {
         }
     }
 
-    /**
-     * Shared non-OK status handling for the /generate and /chat endpoints.
-     * Throws a provider-specific Error; a no-op when the response is OK.
-     */
-    private async throwIfOllamaError(response: Response): Promise<void> {
-        if (response.ok) return;
-        if (response.status === 404) throw new Error(this.describeModelNotFound());
-        if (response.status === 401) throw new Error(this.describeAuthFailure());
-        if (response.status === 500) {
-            const errorData = await this.safeJsonParse(response);
-            const errorMessage = this.sanitizeRemoteMessage(errorData?.error) || 'Ollama server error';
-            throw new Error(`Ollama error: ${errorMessage}`);
-        }
-        // `statusText` is server-controlled — never echo it raw into a notice.
-        throw new Error(`Ollama API error: ${response.status} - ${this.sanitizeRemoteMessage(response.statusText)}`);
-    }
-
     private isCloudModel(): boolean {
         return this._model.includes('-cloud') || this._model.includes(':cloud');
     }
@@ -134,7 +127,11 @@ export class OllamaProvider extends BaseAIProvider {
     }
 
     private describeModelNotFound(): string {
-        if (this.isCloudModel() && !this.isCloudEndpoint) {
+        if (this.isCloudEndpoint) {
+            // Hosted models are never pulled — the name is simply not in the catalog.
+            return `${this.name}: Model not found: ${this._model}. Pick a model from the Ollama Cloud catalog.`;
+        }
+        if (this.isCloudModel()) {
             return (
                 `Cloud model "${this._model}" requires Ollama Cloud configuration. Either:\n` +
                 '1. Switch to a local model (e.g., "llama3.2:latest")\n' +
@@ -148,6 +145,9 @@ export class OllamaProvider extends BaseAIProvider {
     }
 
     private describeAuthFailure(): string {
+        if (this.isCloudEndpoint) {
+            return `${this.name}: Invalid or expired API key. Check it in the plugin settings or at ollama.com/settings.`;
+        }
         if (this.isCloudModel()) {
             return `Cloud model "${this._model}" requires authentication. Please configure your Ollama Cloud API key in plugin settings (get it from https://ollama.com/settings)`;
         }

@@ -32,7 +32,7 @@
     --ytc-bg-input: #111827;
     --ytc-text-primary: #f9fafb;
     --ytc-text-secondary: #d1d5db;
-    --ytc-text-muted: #6b7280;
+    --ytc-text-muted: #9ca3af; /* ≥4.5:1 on the dark bg-primary/secondary (AA) */
     --ytc-border: #374151;
     --ytc-border-focus: #2dd4bf;
     --ytc-accent: #2dd4bf;
@@ -523,7 +523,9 @@
     height: 100% !important;
     background: linear-gradient(90deg, var(--ytc-accent), #34d399) !important;
     border-radius: 3px !important;
-    width: 0% !important;
+    /* Set per stage by setProgressBar(). It must be a variable: an inline
+       `width` loses to this rule's !important, which left the bar empty. */
+    width: var(--ytc-progress, 0%) !important;
     transition: width 0.3s ease !important;
     position: relative !important;
 }
@@ -896,6 +898,133 @@
 .ytc-settings-toast.info { background: rgba(59, 130, 246, 0.15) !important; color: #3b82f6 !important; }
 
 /* ============================================================================
+   FORMERLY INLINE STYLES
+   Everything the modal and the settings tab used to write through `el.style`.
+   Code now only toggles classes / data attributes; the two runtime values (the
+   progress width and the settings menu anchor) arrive as CSS variables.
+   ============================================================================ */
+
+/* ── YouTube modal: controls ─────────────────────────────────────────── */
+.ytc-controls-cell { flex: 1 !important; min-width: 0 !important; }
+
+.ytc-ai-toggle-btn.active { border-color: var(--ytc-accent) !important; }
+.ytc-ai-toggle-btn.active .ytc-ai-chevron { transform: rotate(180deg) !important; }
+
+.ytc-model-select.is-flashing { background: var(--background-modifier-hover) !important; }
+.ytc-model-count-option {
+    font-weight: 600 !important;
+    font-size: 12px !important;
+    color: var(--text-muted) !important;
+    background: var(--background-secondary) !important;
+}
+.ytc-model-option {
+    color: var(--text-normal) !important;
+    background: var(--background-primary) !important;
+}
+
+.ytc-user-instructions-header {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+}
+.ytc-clear-instructions-btn {
+    background: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    cursor: pointer !important;
+    font-size: 11px !important;
+    color: var(--text-muted) !important;
+    padding: 0 2px !important;
+}
+
+/* Hidden but still taking its space (so a row does not reflow) */
+.ytc-invisible { visibility: hidden !important; }
+
+.ytc-primary-btn:disabled { opacity: 0.5 !important; cursor: not-allowed !important; }
+
+.ytc-url-count-hint {
+    font-size: 12px !important;
+    color: var(--text-muted) !important;
+    margin-top: 4px !important;
+}
+.ytc-url-count-hint:empty { display: none !important; }
+
+/* ── YouTube modal: progress + results ───────────────────────────────── */
+.ytc-progress-stages {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 10px !important;
+    margin-bottom: 6px !important;
+    font-size: 12px !important;
+}
+.ytc-progress-stage { color: var(--text-muted) !important; font-weight: 400 !important; }
+.ytc-progress-stage[data-state="pending"] { opacity: 0.55 !important; }
+.ytc-progress-stage[data-state="done"] { opacity: 0.9 !important; }
+.ytc-progress-stage[data-state="active"] {
+    color: var(--ytc-accent, #00b894) !important;
+    opacity: 1 !important;
+    font-weight: 600 !important;
+}
+
+.ytc-batch-summary { font-size: 13px !important; font-weight: 600 !important; margin: 8px 0 4px !important; }
+.ytc-batch-row {
+    display: flex !important;
+    align-items: baseline !important;
+    gap: 6px !important;
+    font-size: 12px !important;
+    margin-top: 4px !important;
+}
+.ytc-batch-row-index { flex-shrink: 0 !important; }
+.ytc-muted { color: var(--text-muted) !important; }
+
+.ytc-detail-line { font-size: 12px !important; color: var(--text-muted) !important; margin-top: 4px !important; }
+.ytc-detail-line.is-error { color: var(--text-error, #d63031) !important; }
+.ytc-note-link { cursor: pointer !important; text-decoration: underline !important; }
+
+.ytc-error-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    margin-top: 8px !important;
+}
+
+/* Clipboard fallback: must be in the DOM to be selected, never seen */
+.ytc-offscreen-copy { position: fixed !important; opacity: 0 !important; pointer-events: none !important; }
+
+/* ── Settings tab ─────────────────────────────────────────────────────── */
+.ytc-settings-validation {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 4px !important;
+    margin: 8px 0 12px !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+}
+.ytc-settings-validation.is-empty { display: none !important; }
+.ytc-settings-validation-row { display: flex !important; gap: 6px !important; align-items: baseline !important; }
+.ytc-settings-validation-icon { flex: 0 0 auto !important; }
+
+.ytc-settings-mini-menu {
+    position: fixed !important;
+    top: var(--ytc-menu-top, 0) !important;
+    right: var(--ytc-menu-right, 0) !important;
+}
+
+.ytc-settings-api-icon.is-geminiApiKey { color: #4285f4 !important; }
+.ytc-settings-api-icon.is-groqApiKey { color: #f55036 !important; }
+.ytc-settings-api-icon.is-huggingFaceApiKey { color: #ffcc00 !important; }
+.ytc-settings-api-icon.is-openRouterApiKey { color: #6366f1 !important; }
+.ytc-settings-api-icon.is-ollamaApiKey { color: #6b7280 !important; }
+
+.ytc-settings-template-help { font-size: 12px !important; color: var(--text-muted) !important; margin-bottom: 8px !important; }
+.ytc-settings-template-input {
+    width: 100% !important;
+    min-height: 88px !important;
+    font-family: var(--font-monospace) !important;
+    font-size: 12px !important;
+}
+
+/* ============================================================================
    RESPONSIVE — narrow panes and mobile
    ============================================================================ */
 
@@ -914,7 +1043,7 @@
     }
 
     /* Format + AI toggle: two columns are too tight at this width, so each gets
-       its own full-width row (the wrappers' inline `flex: 1` only affects the
+       its own full-width row (`.ytc-controls-cell { flex: 1 }` only affects the
        main axis, which is now vertical). */
     .ytc-controls-row {
         flex-direction: column !important;
@@ -937,7 +1066,3 @@
     }
 }
 
-/* Notice action buttons (error-handler retry) — spaced from the notice text */
-.ytc-notice-retry {
-    margin-left: 10px;
-}

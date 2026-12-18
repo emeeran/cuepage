@@ -15,6 +15,7 @@ import { RequestTimedOutError, YOUTUBE_REQUEST_TIMEOUT_MS } from '../../../src/s
 import { YtDlpTranscriptService } from '../../../src/services/ytdlp-transcript';
 
 jest.mock('../../../src/services/logger', () => ({
+    ...jest.requireActual<typeof import('../../../src/services/logger')>('../../../src/services/logger'),
     logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 

@@ -1,5 +1,5 @@
 import type { App, FileSystemAdapter, Vault } from 'obsidian';
-import { logger } from './logger';
+import { errorMessage, logger } from './logger';
 import type { TranscriptResult } from '../types';
 
 /**
@@ -255,7 +255,12 @@ export class TranscriptDiskCache {
     private async readFile(adapter: FileSystemAdapter, path: string): Promise<string | null> {
         try {
             return await adapter.read(path);
-        } catch {
+        } catch (error) {
+            // Usually benign: the file was pruned or deleted since it was listed.
+            logger.debug('Transcript cache file unreadable — treating as a miss', 'TranscriptCache', {
+                path,
+                error: errorMessage(error),
+            });
             return null;
         }
     }

@@ -21,6 +21,7 @@ export interface ConfirmationModalOptions {
 export class ConfirmationModal extends BaseModal {
     private confirmButton?: HTMLButtonElement;
     private cancelButton?: HTMLButtonElement;
+    private settled = false;
     private resolver?: (value: boolean) => void;
 
     constructor(
@@ -109,9 +110,7 @@ export class ConfirmationModal extends BaseModal {
      * Handle confirmation (Confirm button or Enter key)
      */
     private handleConfirm(): void {
-        if (this.resolver) {
-            this.resolver(true);
-        }
+        this.settle(true);
         this.close();
     }
 
@@ -119,10 +118,27 @@ export class ConfirmationModal extends BaseModal {
      * Handle cancellation (Cancel button or Escape key)
      */
     private handleCancel(): void {
-        if (this.resolver) {
-            this.resolver(false);
-        }
+        this.settle(false);
         this.close();
+    }
+
+    /** Record the answer and resolve the waiting caller — once. */
+    private settle(answer: boolean): void {
+        if (this.settled) return;
+        this.settled = true;
+        const resolve = this.resolver;
+        this.resolver = undefined;
+        resolve?.(answer);
+    }
+
+    /**
+     * Closing without an answer (the ✕, a click outside, another modal taking
+     * over) is a Cancel: the caller awaiting {@link openAndWait} must never be
+     * left hanging.
+     */
+    onClose(): void {
+        this.settle(false);
+        super.onClose();
     }
 
     /**

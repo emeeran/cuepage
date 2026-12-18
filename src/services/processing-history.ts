@@ -6,7 +6,7 @@
 
 import { OutputFormat } from '../types';
 import { Plugin } from 'obsidian';
-import { logger } from './logger';
+import { errorMessage, logger } from './logger';
 
 export interface HistoryEntry {
     videoId: string;
@@ -24,6 +24,22 @@ export interface HistoryEntry {
 const MAX_HISTORY_ENTRIES = 200;
 /** data.json key owned exclusively by this service. */
 export const PROCESSING_HISTORY_KEY = 'ytc-processing-history';
+
+/** The history array in a plugin-data object; anything else reads as empty. */
+function historyIn(data: Record<string, unknown> | null): HistoryEntry[] {
+    const stored = data?.[PROCESSING_HISTORY_KEY];
+    return Array.isArray(stored) ? (stored as HistoryEntry[]) : [];
+}
+
+/**
+ * `newer` first, then every `older` entry it does not supersede (same video and
+ * format), capped at MAX_HISTORY_ENTRIES — the same rules add() applies.
+ */
+function mergeHistory(newer: HistoryEntry[], older: HistoryEntry[]): HistoryEntry[] {
+    const seen = new Set(newer.map(e => `${e.videoId}\u0000${e.format}`));
+    const kept = older.filter(e => !seen.has(`${e.videoId}\u0000${e.format}`));
+    return [...newer, ...kept].slice(0, MAX_HISTORY_ENTRIES);
+}
 
 /**
  * Serializes every data.json read-modify-write cycle performed here.
@@ -58,6 +74,12 @@ export class ProcessingHistoryService {
     private entries: HistoryEntry[] = [];
     private plugin: Plugin;
     private loadingPromise?: Promise<void>;
+    /**
+     * True while the on-disk history has never been read successfully. `entries`
+     * is then only what this session added, so a save must merge with the file
+     * rather than replace it — otherwise one failed read wipes the history.
+     */
+    private unread = true;
 
     constructor(plugin: Plugin) {
         this.plugin = plugin;
@@ -66,14 +88,13 @@ export class ProcessingHistoryService {
     }
 
     /**
-     * Load history from plugin data. Memoized so the load runs exactly once
-     * even if the constructor and the plugin's onload both trigger it, and so
-     * that add() can safely await completion before writing.
+     * Load history from plugin data. Memoized so the load runs once even if the
+     * constructor and the plugin's onload both trigger it, and so that add() can
+     * safely await completion before writing. A failed load is not memoized: the
+     * next call (e.g. the next add()) tries again.
      */
     async loadAsync(): Promise<void> {
-        if (!this.loadingPromise) {
-            this.loadingPromise = this.performLoad();
-        }
+        this.loadingPromise ??= this.performLoad();
         return this.loadingPromise;
     }
 
@@ -81,26 +102,30 @@ export class ProcessingHistoryService {
         try {
             await withPluginDataLock(async () => {
                 const data = (await this.plugin.loadData()) as Record<string, unknown> | null;
-                if (data?.[PROCESSING_HISTORY_KEY] && Array.isArray(data[PROCESSING_HISTORY_KEY])) {
-                    this.entries = data[PROCESSING_HISTORY_KEY] as HistoryEntry[];
-                }
+                // Keep anything added while an earlier load was failing.
+                this.entries = mergeHistory(this.entries, historyIn(data));
+                this.unread = false;
             });
         } catch (error) {
-            logger.warn(
-                `Processing history could not be loaded, starting empty: ${error instanceof Error ? error.message : String(error)}`,
-                'ProcessingHistory',
-            );
-            this.entries = [];
+            logger.error('Could not load processing history — will retry before the next write', 'ProcessingHistory', {
+                error: errorMessage(error),
+            });
+            this.loadingPromise = undefined; // let the next loadAsync() retry
         }
     }
 
     /**
      * Save history to plugin data
      */
-    private async save(): Promise<void> {
+    private async save({ replace = false } = {}): Promise<void> {
         try {
             await withPluginDataLock(async () => {
                 const data = ((await this.plugin.loadData()) as Record<string, unknown> | null) ?? {};
+                if (this.unread && !replace) {
+                    // History was never read: fold this session's entries into the file's.
+                    this.entries = mergeHistory(this.entries, historyIn(data));
+                }
+                this.unread = false;
                 data[PROCESSING_HISTORY_KEY] = this.entries;
                 await this.plugin.saveData(data);
             });
@@ -175,6 +200,6 @@ export class ProcessingHistoryService {
      */
     async clear(): Promise<void> {
         this.entries = [];
-        await this.save();
+        await this.save({ replace: true }); // a deliberate wipe: never merge the old history back
     }
 }

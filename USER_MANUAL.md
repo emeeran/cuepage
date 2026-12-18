@@ -62,7 +62,7 @@ enable the plugin.
 3. **Choose output format** (see §6) and the AI provider. Expand **AI Configuration** to pick
    a model (🔄 refreshes the live list, ⭐ saves one as your default) and to add
    **User Instructions**.
-4. **Process** (or `Enter` / `Ctrl+Enter`).
+4. **Process** (or `Enter` / `Ctrl+Enter` — `Cmd+Enter` on macOS).
 5. Watch the stage checklist: 📡 Metadata → 📝 Transcript → 🧠 AI → 💾 Save. Each step lights
    up only when the pipeline actually reaches it, the label says what is happening
    ("Contacting AI providers…", "Trying Groq…"), and the timer counts up. **Cancel** stops

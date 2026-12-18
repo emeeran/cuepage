@@ -31,14 +31,12 @@ module.exports = {
     // without adding a floor anyone could act on.
     coverageThreshold: {
         global: {
-            // Measured 41.84% lines (351/839) over what the directories below do
-            // not claim: the src/*.ts top-level files (obsidian-file.ts,
-            // secure-config.ts, validation.ts, video-data.ts, settings-tab.ts,
-            // dom.ts) plus src/constants.
-            lines: 37,
-            // Measured 44.48% branches — a floor here catches regressions like
-            // a new provider client shipping without its error-path tests.
-            branches: 42
+            // Measured 2026-12-18 over what the directories below do not claim (the
+            // src/*.ts top-level files plus src/constants): 93.74% lines (659/703),
+            // 83.74% branches (340/406). Rose from 41.84% / 44.48% once the settings
+            // tab, note saving and video metadata were tested end to end.
+            lines: 88,
+            branches: 78,
         },
         // Measured 58.26% (254/436) — one client per provider.
         './src/ai/': {
@@ -52,10 +50,12 @@ module.exports = {
         './src/templates/': {
             lines: 95
         },
-        // Measured 10.11% (110/1088); the untested modal component dominates the
-        // denominator, so this floor only catches a deleted modal-utils suite.
+        // Measured 72.1% (799/1108) on 2026-12-17, once the Obsidian mock could
+        // open the real modal (tests/__mocks__/obsidian-dom.ts + Scope + the
+        // workspace event hub; see tests/unit/youtube-url-modal.spec.ts) and the
+        // settings tab drove ConfirmationModal through import / reset.
         './src/components/': {
-            lines: 7
+            lines: 68
         }
     },
     setupFilesAfterEnv: ['<rootDir>/tests/setup.ts'],

@@ -20,6 +20,7 @@ import { ValidationUtils } from './validation';
 import { YouTubeSettingsTab } from './settings-tab';
 import { YouTubeUrlModal } from './components/features/youtube';
 import { ProcessingHistoryService, PROCESSING_HISTORY_KEY, withPluginDataLock } from './services/processing-history';
+import { SecureConfigService } from './secure-config';
 import { MAX_TRANSCRIPT_CHARS } from './services/transcript-service';
 import { Notice, Plugin, TFile } from 'obsidian';
 import { DEFAULT_SETTINGS } from './constants/defaults';
@@ -304,7 +305,8 @@ export default class YoutubeClipperPlugin extends Plugin {
         try {
             if (!this.urlHandler) return;
 
-            await this.urlHandler.handleClipboardUrl();
+            // A clipboard URL is dispatched to the modal by the handler itself.
+            if (await this.urlHandler.handleClipboardUrl()) return;
 
             // No URL in clipboard: `window.prompt` throws in Electron, so open
             // the modal empty and let the user paste there instead.
@@ -342,7 +344,6 @@ export default class YoutubeClipperPlugin extends Plugin {
             return;
         }
 
-        // eslint-disable-next-line max-lines-per-function
         try {
             if (!this.serviceContainer) return;
 
@@ -638,8 +639,10 @@ export default class YoutubeClipperPlugin extends Plugin {
                 // message — the tail of the chain is usually the least
                 // informative (e.g. local Ollama missing a model).
                 const summary =
-                    [...failedReasons.entries()].map(([name, message]) => `${name}: ${message}`).join(' · ') ||
-                    'no provider was attempted';
+                    [...failedReasons.entries()]
+                        // Provider messages already lead with the provider's name; don't repeat it.
+                        .map(([name, message]) => (message.startsWith(`${name}:`) ? message : `${name}: ${message}`))
+                        .join(' · ') || 'no provider was attempted';
                 const error = lastError instanceof Error ? lastError : new Error('All AI providers failed');
                 const full = `All AI providers failed — ${summary}`;
                 // Cut on a word boundary so the tail never ends mid-word.
@@ -687,26 +690,37 @@ export default class YoutubeClipperPlugin extends Plugin {
             assertLive();
             const filePath = await fileService.saveToFile(videoData.title, formattedContent, this._settings.outputPath);
 
-            // Record in processing history
+            // The note now exists in the vault, so the run has succeeded. Commit that before
+            // any bookkeeping: a late cancel or a failed history write must not turn a written
+            // note into a "cancelled"/failed result that drops its path.
+            result.success = true;
+            result.filePath = filePath;
+
             if (this.historyService) {
-                await this.historyService.add({
-                    videoId,
-                    title: videoData.title,
-                    url,
-                    format,
-                    provider: aiResponse.provider,
-                    model: aiResponse.model,
-                    filePath,
-                    channelName: videoData.channelName,
-                    duration: videoData.duration,
-                });
+                try {
+                    await this.historyService.add({
+                        videoId,
+                        title: videoData.title,
+                        url,
+                        format,
+                        provider: aiResponse.provider,
+                        model: aiResponse.model,
+                        filePath,
+                        channelName: videoData.channelName,
+                        duration: videoData.duration,
+                    });
+                } catch (error) {
+                    logger.warn('Note saved, but recording it in processing history failed', 'Plugin', {
+                        error: error instanceof Error ? error.message : String(error),
+                    });
+                }
             }
 
             new Notice(MESSAGES.SUCCESS(videoData.title));
-            result.success = true;
-            result.filePath = filePath;
             return result;
         } catch (error) {
+            // Defensive: nothing after the save should throw, but if it does the note still exists.
+            if (result.success) return result;
             if (error instanceof ProcessingCancelled || signal.aborted) {
                 logger.info('Video processing cancelled', 'Plugin', { url });
                 return { ...result, error: 'Processing cancelled' };
@@ -856,7 +870,7 @@ export default class YoutubeClipperPlugin extends Plugin {
             await leaf.openFile(file);
             this.app.workspace.setActiveLeaf(leaf);
             new Notice(`📂 Opened: ${file.name}`);
-        } catch (error) {
+        } catch {
             try {
                 const currentLeaf = this.app.workspace.getLeaf(false);
                 await currentLeaf.openFile(file);
@@ -885,7 +899,15 @@ export default class YoutubeClipperPlugin extends Plugin {
         // data.json holds plaintext API keys and processing history — log a
         // redacted summary, never the object itself.
         logger.debug('[YT-CLIPPER] Settings loaded from data.json:', 'Plugin', redactPluginData(loadedData));
-        this._settings = Object.assign({}, DEFAULT_SETTINGS, loadedData);
+        // data.json also holds the processing history, which ProcessingHistoryService
+        // owns. Keep it out of `_settings`: a load-time copy riding along here would be
+        // written back by every later saveSettings() and erase newer history entries.
+        const settingsData: Record<string, unknown> = { ...((loadedData ?? {}) as Record<string, unknown>) };
+        delete settingsData[PROCESSING_HISTORY_KEY];
+        this._settings = Object.assign({}, DEFAULT_SETTINGS, settingsData);
+
+        // Older versions kept API-key bookkeeping in localStorage; nothing reads it now.
+        SecureConfigService.removeLegacyKeyMetadata();
 
         logger.debug('[YT-CLIPPER] Settings after merge:', 'Plugin', redactPluginData(this._settings));
     }

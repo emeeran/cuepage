@@ -142,17 +142,13 @@ export class UserPreferencesService {
 
         if (settings.format) {
             preferences.lastFormat = settings.format;
-            if (!preferences.formatUsage) {
-                preferences.formatUsage = {} as Record<OutputFormat, number>;
-            }
+            preferences.formatUsage ??= {} as Record<OutputFormat, number>;
             preferences.formatUsage[settings.format] = (preferences.formatUsage[settings.format] ?? 0) + 1;
         }
 
         if (settings.provider) {
             preferences.lastProvider = settings.provider;
-            if (!preferences.providerUsage) {
-                preferences.providerUsage = {};
-            }
+            preferences.providerUsage ??= {};
             preferences.providerUsage[settings.provider] = (preferences.providerUsage[settings.provider] ?? 0) + 1;
         }
 

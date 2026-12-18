@@ -10,7 +10,9 @@ server. There is no backend.
 - It runs only on `youtube.com` pages, and only in the page's top frame.
 - When you click its button in the YouTube player, click the toolbar button, or press
   `Ctrl+Shift+Y`, it reads the **URL of the page you are on** in order to extract the video
-  ID (and, if present, the timestamp).
+  ID, and reads the **player's current playback position** (falling back to the URL's
+  timestamp, if any) so the note can link back to where you were. Both are read locally
+  from the page.
 - It hands a single, normalised watch URL
   (`https://www.youtube.com/watch?v=…&t=…`) to your **local Obsidian** app via your
   computer's `obsidian://youtube-clipper?url=…` protocol handler. This is an
