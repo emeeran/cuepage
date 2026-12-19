@@ -8,6 +8,8 @@ Markdown note — frontmatter, embedded player, and all — into your vault.
 
 ![YouTube to Note: paste a link, pick a format, and get a structured note](https://raw.githubusercontent.com/emeeran/youtube-to-note/main/assets/demo.gif)
 
+▶️ [Watch the 30-second demo video](https://github.com/emeeran/youtube-to-note/blob/main/assets/demo.mp4)
+
 📖 **New to the plugin? The [user manual](USER_MANUAL.md) walks through every screen,
 setting and troubleshooting case.**
 
