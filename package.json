@@ -1,6 +1,6 @@
 {
     "name": "obsidian-youtube-to-note",
-    "version": "2.3.0",
+    "version": "2.3.1",
     "description": "YouTube to Note - Generate structured notes from YouTube videos in Obsidian",
     "main": "main.js",
     "scripts": {
