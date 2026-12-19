@@ -1,4 +1,4 @@
-import { OutputFormat, PerformanceMode } from '../types';
+import { ModalThemeChoice, OutputFormat, PerformanceMode } from '../types';
 import { logger } from './logger';
 
 /**
@@ -19,6 +19,8 @@ export interface UserPreferences {
     preferredFormat?: OutputFormat;
     preferredProvider?: string;
     preferredModel?: string;
+    /** The modal's Theme menu choice; absent = follow Obsidian. */
+    modalTheme?: ModalThemeChoice;
 
     // Usage statistics
     formatUsage?: Record<OutputFormat, number>;

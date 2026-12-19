@@ -3,8 +3,12 @@
    ============================================================================ */
 
 /* Theme token sets — the modal carries one of these classes and everything below
-   reads the matching `--ytc-*` variables (light first, dark overrides). */
+   reads the matching `--ytc-*` variables. Light and Dark track Obsidian under
+   "Auto"; Grey and Dark teal are the low-glare options: no pure white or black,
+   body text around 12:1 rather than 15–17:1, and every pairing still WCAG AA.
+   `--ytc-on-accent` is the text colour on an accent-filled button. */
 .ytc-modal-light {
+    color-scheme: light;
     --ytc-bg-primary: #ffffff;
     --ytc-bg-secondary: #f9fafb;
     --ytc-bg-tertiary: #e5e7eb;
@@ -13,8 +17,9 @@
     --ytc-text-secondary: #374151;
     --ytc-text-muted: #6b7280;
     --ytc-border: #d1d5db;
-    --ytc-border-focus: #0d9488;
-    --ytc-accent: #0d9488;
+    --ytc-border-focus: #0f766e;
+    --ytc-accent: #0f766e; /* white on it: 5.5:1 (the old #0d9488 was 3.7:1) */
+    --ytc-on-accent: #ffffff;
     --ytc-accent-hover: #14b8a6;
     --ytc-accent-gradient: linear-gradient(135deg, #0d9488 0%, #2dd4bf 100%);
     --ytc-success: #059669;
@@ -26,6 +31,7 @@
 }
 
 .ytc-modal-dark {
+    color-scheme: dark;
     --ytc-bg-primary: #111827;
     --ytc-bg-secondary: #1f2937;
     --ytc-bg-tertiary: #374151;
@@ -36,6 +42,7 @@
     --ytc-border: #374151;
     --ytc-border-focus: #2dd4bf;
     --ytc-accent: #2dd4bf;
+    --ytc-on-accent: #042f2a; /* dark text on bright teal: 7.8:1 (white was 1.9:1) */
     --ytc-accent-hover: #14b8a6;
     --ytc-accent-gradient: linear-gradient(135deg, #0d9488 0%, #2dd4bf 100%);
     --ytc-success: #34d399;
@@ -44,6 +51,54 @@
     --ytc-shadow: rgba(0, 0, 0, 0.5);
     --ytc-shadow-lg: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 10px 10px -5px rgba(0, 0, 0, 0.4);
     --ytc-glow: 0 0 0 2px rgba(45, 212, 191, 0.2);
+}
+
+/* Grey — a soft daytime theme: mid-light neutral surfaces instead of white glare. */
+.ytc-modal-grey {
+    color-scheme: light;
+    --ytc-bg-primary: #eceef1;
+    --ytc-bg-secondary: #e3e5e8;
+    --ytc-bg-tertiary: #d2d6db;
+    --ytc-bg-input: #f2f3f5;
+    --ytc-text-primary: #22262c; /* 12.0:1 on the surface */
+    --ytc-text-secondary: #3a4049;
+    --ytc-text-muted: #566070; /* 5.0:1 */
+    --ytc-border: #bfc5cd;
+    --ytc-border-focus: #2b6b70;
+    --ytc-accent: #2b6b70; /* muted teal, 4.8:1 as text */
+    --ytc-on-accent: #ffffff; /* 6.1:1 */
+    --ytc-accent-hover: #357f85;
+    --ytc-accent-gradient: linear-gradient(135deg, #2b6b70 0%, #3f8f93 100%);
+    --ytc-success: #25704a;
+    --ytc-warning: #8a5a00;
+    --ytc-error: #a8261c;
+    --ytc-shadow: rgba(30, 35, 45, 0.12);
+    --ytc-shadow-lg: 0 20px 25px -5px rgba(30, 35, 45, 0.14), 0 10px 10px -5px rgba(30, 35, 45, 0.06);
+    --ytc-glow: 0 0 0 2px rgba(43, 107, 112, 0.2);
+}
+
+/* Dark teal — a calm night theme: deep blue-green surfaces, softened off-white text. */
+.ytc-modal-dark-teal {
+    color-scheme: dark;
+    --ytc-bg-primary: #0e2124;
+    --ytc-bg-secondary: #132a2d;
+    --ytc-bg-tertiary: #1e3b3f;
+    --ytc-bg-input: #0c1d20;
+    --ytc-text-primary: #dfecea; /* 12.4:1 on the surface */
+    --ytc-text-secondary: #b4cbc8;
+    --ytc-text-muted: #8eaeab; /* 6.3:1 */
+    --ytc-border: #28484c;
+    --ytc-border-focus: #5ec4b6;
+    --ytc-accent: #5ec4b6;
+    --ytc-on-accent: #05231f; /* 7.9:1 */
+    --ytc-accent-hover: #7dd3c7;
+    --ytc-accent-gradient: linear-gradient(135deg, #3fa697 0%, #5ec4b6 100%);
+    --ytc-success: #74d3a4;
+    --ytc-warning: #e9c46a;
+    --ytc-error: #f28b8f;
+    --ytc-shadow: rgba(0, 0, 0, 0.45);
+    --ytc-shadow-lg: 0 20px 25px -5px rgba(0, 0, 0, 0.45), 0 10px 10px -5px rgba(0, 0, 0, 0.35);
+    --ytc-glow: 0 0 0 2px rgba(94, 196, 182, 0.22);
 }
 
 /* ============================================================================
@@ -192,17 +247,17 @@
     gap: 8px !important;
 }
 .ytc-title-icon { display: inline-flex !important; align-items: center !important; line-height: 1 !important; flex-shrink: 0 !important; }
-.ytc-theme-toggle {
-    background: transparent !important;
-    border: 1px solid transparent !important;
-    border-radius: 6px !important;
-    box-shadow: none !important;
-    cursor: pointer !important;
-    padding: 4px 6px !important;
-    font-size: 14px !important;
-    line-height: 1 !important;
+.ytc-themed-modal .ytc-theme-select {
+    width: auto !important;
+    height: 28px !important;
+    padding: 0 24px 0 8px !important;
+    font-size: 0.8rem !important;
+    color: var(--ytc-text-secondary) !important;
+    background-color: transparent !important;
+    border-color: transparent !important;
 }
-.ytc-theme-toggle:hover { border-color: var(--ytc-border) !important; background: var(--ytc-bg-tertiary) !important; }
+.ytc-themed-modal .ytc-theme-select:hover { border-color: var(--ytc-border) !important; background-color: var(--ytc-bg-input) !important; }
+.ytc-theme-select option { color: var(--ytc-text-primary) !important; background: var(--ytc-bg-input) !important; }
 
 /* ── Link, preview, status ──────────────────────────────────────────── */
 .ytc-url-section { display: flex !important; flex-direction: column !important; gap: 8px !important; }
@@ -223,7 +278,7 @@
     font-weight: 500 !important;
     cursor: pointer !important;
 }
-.ytc-paste-btn-integrated:hover { background: var(--ytc-accent) !important; color: white !important; }
+.ytc-paste-btn-integrated:hover { background: var(--ytc-accent) !important; color: var(--ytc-on-accent) !important; }
 
 .ytc-video-preview {
     display: none;
@@ -413,7 +468,7 @@
 .ytc-process-btn:not(.is-visible) { display: none !important; }
 .ytc-primary-btn {
     background: var(--ytc-accent) !important;
-    color: white !important;
+    color: var(--ytc-on-accent) !important;
     border: 1px solid transparent !important;
     box-shadow: none !important;
 }
@@ -684,12 +739,12 @@
 .ytc-model-count-option {
     font-weight: 600 !important;
     font-size: 12px !important;
-    color: var(--text-muted) !important;
-    background: var(--background-secondary) !important;
+    color: var(--ytc-text-muted) !important;
+    background: var(--ytc-bg-secondary) !important;
 }
 .ytc-model-option {
-    color: var(--text-normal) !important;
-    background: var(--background-primary) !important;
+    color: var(--ytc-text-primary) !important;
+    background: var(--ytc-bg-input) !important;
 }
 
 .ytc-user-instructions-header {

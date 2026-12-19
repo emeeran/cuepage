@@ -33,9 +33,12 @@ import {
     stepIndexForStage,
     summarizeBatch,
     withTimeout,
+    isThemeChoice,
+    MODAL_THEMES,
     ModalTheme,
-    obsidianTheme,
-    themeToggleLabel,
+    ModalThemeChoice,
+    resolveTheme,
+    THEME_CHOICES,
 } from './youtube-modal-utils';
 import { App, EventRef, Notice, requestUrl } from 'obsidian';
 
@@ -144,10 +147,9 @@ export class YouTubeUrlModal extends BaseModal {
 
     // Run state
     private abortController?: AbortController;
-    private themeButton?: HTMLButtonElement;
-    private currentTheme: ModalTheme = 'light';
-    /** Set once the user uses the toggle; until then the modal follows Obsidian. */
-    private themeOverride: ModalTheme | null = null;
+    private themeSelect?: HTMLSelectElement;
+    /** The Theme menu's choice, remembered across openings; 'auto' follows Obsidian. */
+    private themeChoice: ModalThemeChoice = 'auto';
     private cssChangeRef?: EventRef;
     private results: BatchItemResult[] = [];
     private lastRun?: ModalSubmission;
@@ -265,10 +267,11 @@ export class YouTubeUrlModal extends BaseModal {
             this.contentEl.empty();
             this.contentEl.addClass('ytc-modal-content-wrapper');
 
-            // Start in Obsidian's own theme, and follow it while open (see followObsidianTheme).
+            // The remembered Theme choice; 'auto' starts in Obsidian's theme and follows it.
             this.modalEl?.classList.add('ytc-themed-modal');
-            this.themeOverride = null;
-            this.applyTheme(obsidianTheme());
+            const saved = UserPreferencesService.getPreference('modalTheme');
+            this.themeChoice = isThemeChoice(saved) ? saved : 'auto';
+            this.applyTheme(resolveTheme(this.themeChoice));
             this.followObsidianTheme();
 
             this.createTopBar();
@@ -297,38 +300,38 @@ export class YouTubeUrlModal extends BaseModal {
         title.appendText(' YouTube to Note');
         this.headerEl = title;
 
-        // Theme toggle — an explicit choice for this modal; it stops following Obsidian.
-        this.themeButton = topBar.createEl('button', { cls: 'ytc-theme-toggle' });
-        this.themeButton.addEventListener('click', () => {
-            const next: ModalTheme = this.currentTheme === 'dark' ? 'light' : 'dark';
-            this.themeOverride = next;
-            this.applyTheme(next);
+        // Theme menu — Auto follows Obsidian; a picked theme is remembered for next time.
+        this.themeSelect = topBar.createEl('select', { cls: 'ytc-theme-select' });
+        this.themeSelect.title = 'Theme';
+        this.themeSelect.setAttribute('aria-label', 'Theme');
+        THEME_CHOICES.forEach(({ value, label }) => {
+            const option = this.themeSelect?.createEl('option', { text: label });
+            if (option) option.value = value;
         });
-        this.applyTheme(this.currentTheme);
+        this.themeSelect.value = this.themeChoice;
+        this.themeSelect.addEventListener('change', () => {
+            const choice = this.themeSelect?.value;
+            if (!isThemeChoice(choice)) return;
+            this.themeChoice = choice;
+            UserPreferencesService.setPreference('modalTheme', choice);
+            this.applyTheme(resolveTheme(choice));
+        });
     }
 
-    /** Put `theme`'s token class on the modal and keep the toggle's icon/label in step. */
+    /** Put `theme`'s token class on the modal (and take the others off). */
     private applyTheme(theme: ModalTheme): void {
-        this.currentTheme = theme;
-        this.modalEl?.classList.toggle('ytc-modal-dark', theme === 'dark');
-        this.modalEl?.classList.toggle('ytc-modal-light', theme === 'light');
-        if (this.themeButton) {
-            const { icon, label } = themeToggleLabel(theme);
-            this.themeButton.textContent = icon;
-            this.themeButton.title = label;
-            this.themeButton.setAttribute('aria-label', label);
-        }
+        MODAL_THEMES.forEach(name => this.modalEl?.classList.toggle(`ytc-modal-${name}`, name === theme));
     }
 
     /**
-     * Track Obsidian theme switches while the modal is open, until the user picks a
-     * theme with the toggle. Obsidian fires `css-change` when the theme changes; the
-     * ref is released in onClose.
+     * Track Obsidian theme switches while the modal is open, as long as the Theme
+     * menu is on Auto. Obsidian fires `css-change` when the theme changes; the ref
+     * is released in onClose.
      */
     private followObsidianTheme(): void {
         this.stopFollowingObsidianTheme();
         this.cssChangeRef = this.app.workspace.on('css-change', () => {
-            if (this.themeOverride === null) this.applyTheme(obsidianTheme());
+            if (this.themeChoice === 'auto') this.applyTheme(resolveTheme('auto'));
         });
     }
 
