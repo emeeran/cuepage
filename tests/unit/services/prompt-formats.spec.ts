@@ -106,7 +106,10 @@ describe('processAIResponse — technical-analysis', () => {
     const format: OutputFormat = 'technical-analysis';
 
     function process(content: string): string {
-        return service.processAIResponse(content, PROVIDER, MODEL, format, VIDEO_DATA, VIDEO_URL);
+        return service.processAIResponse(content, PROVIDER, MODEL, format, {
+            videoData: VIDEO_DATA,
+            videoUrl: VIDEO_URL,
+        });
     }
 
     it('prepends the deterministic header and closes with one Source block', () => {
@@ -152,7 +155,10 @@ describe('processAIResponse — 3c-accelerated-learning', () => {
     const format: OutputFormat = '3c-accelerated-learning';
 
     function process(content: string): string {
-        return service.processAIResponse(content, PROVIDER, MODEL, format, VIDEO_DATA, VIDEO_URL);
+        return service.processAIResponse(content, PROVIDER, MODEL, format, {
+            videoData: VIDEO_DATA,
+            videoUrl: VIDEO_URL,
+        });
     }
 
     it('prepends the header, then appends Resources before a single Source block', () => {
@@ -203,7 +209,10 @@ describe('processAIResponse — atom-notes', () => {
     const format: OutputFormat = 'atom-notes';
 
     function process(content: string): string {
-        return service.processAIResponse(content, PROVIDER, MODEL, format, VIDEO_DATA, VIDEO_URL);
+        return service.processAIResponse(content, PROVIDER, MODEL, format, {
+            videoData: VIDEO_DATA,
+            videoUrl: VIDEO_URL,
+        });
     }
 
     it('prepends the header and appends the Resources list it has no template for', () => {
@@ -234,7 +243,10 @@ describe('processAIResponse — custom prompt overrides', () => {
 
     /** What a custom prompt's body turns into once the model answers it. */
     function processCustomOutput(content: string): string {
-        return service.processAIResponse(content, PROVIDER, MODEL, format, VIDEO_DATA, VIDEO_URL);
+        return service.processAIResponse(content, PROVIDER, MODEL, format, {
+            videoData: VIDEO_DATA,
+            videoUrl: VIDEO_URL,
+        });
     }
 
     it('still builds the deterministic header for a custom-prompt body', () => {

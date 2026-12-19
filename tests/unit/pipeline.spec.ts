@@ -252,15 +252,17 @@ describe('processYouTubeVideo pipeline', () => {
                 SUCCESS_RESPONSE.provider,
                 SUCCESS_RESPONSE.model,
                 'executive-summary',
-                VIDEO_DATA,
-                VIDEO_URL,
-                OK_TRANSCRIPT.ok ? OK_TRANSCRIPT.transcript.segments : undefined,
-                'captions',
+                {
+                    videoData: VIDEO_DATA,
+                    videoUrl: VIDEO_URL,
+                    segments: OK_TRANSCRIPT.ok ? OK_TRANSCRIPT.transcript.segments : undefined,
+                    transcriptSource: 'captions',
+                },
             );
             expect(result.transcriptSource).toBe('captions');
             // Captions say nothing about what is shown, so the video still goes along.
             expect(mocks.createAnalysisPrompt).toHaveBeenCalledWith(expect.objectContaining({ videoAttached: true }));
-            expect(mocks.processWith.mock.calls[0]?.[5]).toMatchObject({ attachVideo: true });
+            expect(mocks.processWith.mock.calls[0]?.[3]).toMatchObject({ attachVideo: true });
         });
 
         it('records auto-generated captions as such', async () => {
@@ -273,7 +275,7 @@ describe('processYouTubeVideo pipeline', () => {
             const result = await makePlugin(makeSettings(), container).processYouTubeVideo(VIDEO_URL);
 
             expect(result.transcriptSource).toBe('auto-captions');
-            expect(mocks.processAIResponse.mock.calls[0]?.[7]).toBe('auto-captions');
+            expect(mocks.processAIResponse.mock.calls[0]?.[4]).toMatchObject({ transcriptSource: 'auto-captions' });
         });
 
         it('reports progress through every stage, in execution order', async () => {
@@ -323,10 +325,9 @@ describe('processYouTubeVideo pipeline', () => {
                 'Groq',
                 'ANALYSIS PROMPT',
                 'gemini-1.5-flash',
-                undefined,
-                false,
                 // The article skeleton needs more than the 4096-token setting: raised to its floor.
                 expect.objectContaining({ signal: expect.anything(), maxTokens: 8192, temperature: 0.5 }),
+                false,
             );
             // A pinned provider is tried first; the chain stops at the first success.
             expect(mocks.processWith).toHaveBeenCalledTimes(1);
@@ -459,11 +460,11 @@ describe('processYouTubeVideo pipeline', () => {
     describe('reply shape', () => {
         type RequestOptions = { maxTokens?: number; temperature?: number; onOutputTruncated?: () => void };
         const lastRequest = (mocks: ContainerMocks): RequestOptions =>
-            mocks.processWith.mock.calls.at(-1)?.[5] as RequestOptions;
+            mocks.processWith.mock.calls.at(-1)?.[3] as RequestOptions;
 
         it('warns when the provider reports the reply hit the output-token limit', async () => {
             const processWith = jest.fn(async (...args: unknown[]) => {
-                (args[5] as RequestOptions).onOutputTruncated?.();
+                (args[3] as RequestOptions).onOutputTruncated?.();
                 return SUCCESS_RESPONSE;
             });
             const { container } = makeContainer({ processWith: processWith as unknown as jest.Mock });
@@ -480,11 +481,11 @@ describe('processYouTubeVideo pipeline', () => {
         it('only counts a cut-off from the provider whose reply was kept', async () => {
             const processWith = jest
                 .fn(async (...args: unknown[]) => {
-                    (args[5] as RequestOptions).onOutputTruncated?.();
+                    (args[3] as RequestOptions).onOutputTruncated?.();
                     throw new Error('Google Gemini: server error');
                 })
                 .mockImplementationOnce(async (...args: unknown[]) => {
-                    (args[5] as RequestOptions).onOutputTruncated?.();
+                    (args[3] as RequestOptions).onOutputTruncated?.();
                     throw new Error('Google Gemini: server error');
                 })
                 .mockImplementationOnce(async () => ({ ...SUCCESS_RESPONSE, provider: 'Groq' }));
@@ -730,9 +731,8 @@ describe('processYouTubeVideo pipeline', () => {
                 'Google Gemini',
                 'ANALYSIS PROMPT',
                 undefined,
-                undefined,
-                false,
                 expect.objectContaining({ maxTokens: 1024, temperature: 0.2, signal: expect.anything() }),
+                false,
             );
         });
 
@@ -746,9 +746,8 @@ describe('processYouTubeVideo pipeline', () => {
                 'Google Gemini',
                 'ANALYSIS PROMPT',
                 undefined,
-                undefined,
-                false,
                 expect.objectContaining({ maxTokens: 8192, temperature: 0.3 }),
+                false,
             );
         });
     });
@@ -950,11 +949,11 @@ describe('processYouTubeVideo pipeline', () => {
                     segments: GEMINI_TRANSCRIPT.segments,
                 }),
             );
-            expect(mocks.processAIResponse.mock.calls[0]?.[7]).toBe('gemini');
+            expect(mocks.processAIResponse.mock.calls[0]?.[4]).toMatchObject({ transcriptSource: 'gemini' });
             expect(result.warnings?.join(' ')).toContain("transcribed from the video's audio by Google Gemini");
             // The transcript already holds the video's audio: never send the video a second time.
             expect(mocks.createAnalysisPrompt).toHaveBeenCalledWith(expect.objectContaining({ videoAttached: false }));
-            expect(mocks.processWith.mock.calls[0]?.[5]).toMatchObject({ attachVideo: false });
+            expect(mocks.processWith.mock.calls[0]?.[3]).toMatchObject({ attachVideo: false });
             const details = spy.updates.filter(u => u.stage === 'transcript').map(u => u.detail ?? '');
             expect(details.some(detail => detail.includes('Gemini is transcribing'))).toBe(true);
         });
