@@ -259,15 +259,21 @@ describe('Tier 0 — templates escape hostile titles', () => {
 
     it('keeps a hostile title on a single, valid YAML line', () => {
         const title = 'He said: "hi": ok';
-        const frontmatter = generateFrontmatter(
+        const frontmatter = generateFrontmatter({
             title,
-            VIDEO_URL,
-            VIDEO_ID,
-            'executive-summary',
-            'Google Gemini',
-            'gemini-2.0-flash',
-            { title, description: '', channelName: 'Chan: "the sequel"', duration: 91, publishedAt: '2024-01-01' },
-        );
+            source: VIDEO_URL,
+            videoId: VIDEO_ID,
+            format: 'executive-summary',
+            provider: 'Google Gemini',
+            model: 'gemini-2.0-flash',
+            videoData: {
+                title,
+                description: '',
+                channelName: 'Chan: "the sequel"',
+                duration: 91,
+                publishedAt: '2024-01-01',
+            },
+        });
 
         const parsed = parseFrontmatter(frontmatter);
         expect(parsed.title).toBe(title);
@@ -291,14 +297,14 @@ describe('Tier 0 — templates escape hostile titles', () => {
 
     it('does not let a multi-line title forge extra frontmatter keys', () => {
         const title = 'Real Title\ninjected_key: pwned\n---';
-        const frontmatter = generateFrontmatter(
+        const frontmatter = generateFrontmatter({
             title,
-            VIDEO_URL,
-            VIDEO_ID,
-            'article',
-            'Groq',
-            'llama-3.3-70b-versatile',
-        );
+            source: VIDEO_URL,
+            videoId: VIDEO_ID,
+            format: 'article',
+            provider: 'Groq',
+            model: 'llama-3.3-70b-versatile',
+        });
 
         const parsed = parseFrontmatter(frontmatter);
         expect(parsed.title).toBe('Real Title\ninjected_key: pwned\n---');

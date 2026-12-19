@@ -684,7 +684,15 @@ export class AIPromptService {
         model: string,
     ): string {
         const videoId = ValidationUtils.extractVideoId(videoUrl) ?? DEFAULTS.VIDEO_ID;
-        const frontmatter = generateFrontmatter(videoData.title, videoUrl, videoId, format, provider, model, videoData);
+        const frontmatter = generateFrontmatter({
+            title: videoData.title,
+            source: videoUrl,
+            videoId,
+            format,
+            provider,
+            model,
+            videoData,
+        });
         let header = `${frontmatter}\n\n${generateVideoIframe(videoId, videoData.title)}`;
 
         // The thumbnail URL is remote-controlled: flatten it so it cannot break

@@ -43,15 +43,18 @@ const escapeHtmlAttr = (value: string): string =>
  * parameters is past the lint budget, but every caller passes them in this
  * order and the signature stays the same for them.
  */
-type FrontmatterArgs = [
-    title: string,
-    source: string,
-    videoId: string,
-    format: OutputFormat,
-    provider: string,
-    model: string,
-    videoData?: VideoData,
-];
+/** What a note's frontmatter is built from. */
+export interface FrontmatterInput {
+    title: string;
+    /** The video URL, written as `source:`. */
+    source: string;
+    videoId: string;
+    format: OutputFormat;
+    provider: string;
+    model: string;
+    /** Adds channel, duration and publish date when present. */
+    videoData?: VideoData;
+}
 
 /** The note `type:` for formats that are not an ordinary note. */
 const NOTE_TYPES: Partial<Record<OutputFormat, string>> = {
@@ -78,8 +81,15 @@ function enrichedMetadataLines(videoData?: VideoData): string[] {
  * Generate YAML frontmatter for Obsidian notes
  * Includes enriched metadata: channel, duration, published date
  */
-export const generateFrontmatter = (...args: FrontmatterArgs): string => {
-    const [title, source, videoId, format, provider, model, videoData] = args;
+export const generateFrontmatter = ({
+    title,
+    source,
+    videoId,
+    format,
+    provider,
+    model,
+    videoData,
+}: FrontmatterInput): string => {
     const today = new Date().toISOString().split('T')[0];
 
     const lines: string[] = ['---'];
