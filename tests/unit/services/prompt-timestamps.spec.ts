@@ -186,15 +186,11 @@ describe('AIPromptService timestamps and custom prompts', () => {
 
     it('builds the complete-transcription index on a clean base but keeps the original URL in Source', () => {
         const sentUrl = `${VIDEO_URL}&t=754`;
-        const note = service.processAIResponse(
-            '# Notes\n\nBody',
-            'Groq',
-            'm',
-            'complete-transcription',
+        const note = service.processAIResponse('# Notes\n\nBody', 'Groq', 'm', 'complete-transcription', {
             videoData,
-            sentUrl,
+            videoUrl: sentUrl,
             segments,
-        );
+        });
         expect(note).toContain(`(${VIDEO_URL}&t=65)`);
         expect(note).not.toContain('t=754&t=');
         expect(note).toContain(`**Video**: ${sentUrl}`);
@@ -256,22 +252,17 @@ describe('AIPromptService timestamps and custom prompts', () => {
             'Provider "with" quotes:\nand a newline',
             'model: [1]',
             'quick-notes',
-            videoData,
-            VIDEO_URL,
+            { videoData, videoUrl: VIDEO_URL },
         );
         expect(note).toContain(`ai_provider: ${JSON.stringify('Provider "with" quotes:\nand a newline')}`);
         expect(note).toContain(`ai_model: ${JSON.stringify('model: [1]')}`);
     });
 
     it('flattens remote-controlled values in the Resources section', () => {
-        const note = service.processAIResponse(
-            'Body text',
-            'Provider',
-            'model',
-            'quick-notes',
+        const note = service.processAIResponse('Body text', 'Provider', 'model', 'quick-notes', {
             videoData,
-            'https://www.youtube.com/watch?v=abc12345678\nInjected line',
-        );
+            videoUrl: 'https://www.youtube.com/watch?v=abc12345678\nInjected line',
+        });
         expect(note).toContain('- Video URL: https://www.youtube.com/watch?v=abc12345678 Injected line');
         expect(note).not.toContain('abc12345678\nInjected line');
     });
@@ -282,9 +273,7 @@ describe('AIPromptService timestamps and custom prompts', () => {
             'Provider',
             'model',
             'complete-transcription',
-            videoData,
-            VIDEO_URL,
-            segments,
+            { videoData, videoUrl: VIDEO_URL, segments },
         );
         const transcriptAt = note.indexOf('## Timestamped Transcript');
         const sourceAt = note.indexOf('## Source');
@@ -292,7 +281,11 @@ describe('AIPromptService timestamps and custom prompts', () => {
         expect(transcriptAt).toBeLessThan(sourceAt);
         expect(note).toContain(`[01:05](${VIDEO_URL}&t=65)`);
         // Other formats keep the model's own output untouched.
-        const quickNote = service.processAIResponse('Body', 'P', 'm', 'quick-notes', videoData, VIDEO_URL, segments);
+        const quickNote = service.processAIResponse('Body', 'P', 'm', 'quick-notes', {
+            videoData,
+            videoUrl: VIDEO_URL,
+            segments,
+        });
         expect(quickNote).not.toContain('## Timestamped Transcript');
     });
 });

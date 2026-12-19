@@ -5,7 +5,7 @@
 
 import { AIProvider, AIRequestOptions, AIResponse } from '../types';
 import { PROVIDER_MODEL_OPTIONS } from '../ai/api';
-import { logger } from './logger';
+import { errorMessage, logger } from './logger';
 
 export class AIService {
     private providerMap: Map<string, AIProvider> = new Map();
@@ -20,15 +20,17 @@ export class AIService {
     }
 
     /**
-     * Process with specific provider, with optional fallback
+     * Process with a specific provider, with optional fallback to the others.
+     *
+     * `options` rides on the request (signal, token budget, …) so concurrent
+     * runs never share generation state through the singleton providers.
      */
     async processWith(
         providerName: string,
         prompt: string,
         overrideModel?: string,
-        images?: (string | ArrayBuffer)[],
-        enableFallback = true,
         options?: AIRequestOptions,
+        enableFallback = true,
     ): Promise<AIResponse> {
         const provider = this.providerMap.get(providerName);
         if (!provider) {
@@ -38,49 +40,55 @@ export class AIService {
         // Providers are shared singletons, so a model override must be restored
         // afterwards — otherwise it leaks into every later call and concurrent
         // runs clobber each other's model.
-        const previousModel = provider.model;
-        const applyModel = provider.setModel?.bind(provider);
-        const modelWasOverridden = Boolean(overrideModel && applyModel);
-        if (applyModel && overrideModel) {
-            applyModel(overrideModel);
-        }
+        const restoreModel = this.overrideModel(provider, overrideModel);
 
         try {
-            const content = await provider.process(prompt, options);
-            return {
-                content,
-                provider: provider.name,
-                model: provider.model || 'default',
-            };
+            return await this.ask(provider, prompt, options);
         } catch (error) {
             if (enableFallback) {
-                // Try other providers as fallback
-                for (const [name, fallbackProvider] of this.providerMap) {
-                    if (name !== providerName) {
-                        try {
-                            const content = await fallbackProvider.process(prompt, options);
-                            return {
-                                content,
-                                provider: fallbackProvider.name,
-                                model: fallbackProvider.model || 'default',
-                            };
-                        } catch (fallbackError) {
-                            // A skipped fallback is invisible otherwise — record why it lost.
-                            logger.warn(
-                                `Fallback provider ${name} failed: ${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`,
-                                'AIService',
-                            );
-                            continue;
-                        }
-                    }
-                }
+                const fallback = await this.tryFallbacks(providerName, prompt, options);
+                if (fallback) return fallback;
             }
             throw error;
         } finally {
-            if (applyModel && modelWasOverridden) {
-                applyModel(previousModel);
+            restoreModel();
+        }
+    }
+
+    /**
+     * Switch the provider to `model` for one request; the returned function puts
+     * the previous model back. A no-op for no override or a provider that cannot change model.
+     */
+    private overrideModel(provider: AIProvider, model?: string): () => void {
+        const applyModel = provider.setModel?.bind(provider);
+        if (!applyModel || !model) return () => undefined;
+        const previousModel = provider.model;
+        applyModel(model);
+        return () => applyModel(previousModel);
+    }
+
+    /** One request to one provider, labelled with the model it actually used. */
+    private async ask(provider: AIProvider, prompt: string, options?: AIRequestOptions): Promise<AIResponse> {
+        const content = await provider.process(prompt, options);
+        return { content, provider: provider.name, model: provider.model || 'default' };
+    }
+
+    /** The first other provider that answers, or undefined when every one fails. */
+    private async tryFallbacks(
+        failedName: string,
+        prompt: string,
+        options?: AIRequestOptions,
+    ): Promise<AIResponse | undefined> {
+        for (const [name, fallbackProvider] of this.providerMap) {
+            if (name === failedName) continue;
+            try {
+                return await this.ask(fallbackProvider, prompt, options);
+            } catch (fallbackError) {
+                // A skipped fallback is invisible otherwise — record why it lost.
+                logger.warn(`Fallback provider ${name} failed: ${errorMessage(fallbackError)}`, 'AIService');
             }
         }
+        return undefined;
     }
 
     /**
@@ -132,12 +140,8 @@ export class AIService {
             return staticModels;
         }
 
-        if (!bypassCache) {
-            const cached = this.modelCache.get(providerName);
-            if (cached && Date.now() - cached.ts < this.modelCacheTTL) {
-                return cached.models.length > 0 ? cached.models : staticModels;
-            }
-        }
+        const cached = bypassCache ? undefined : this.freshCacheEntry(providerName);
+        if (cached) return cached.length > 0 ? cached : staticModels;
 
         try {
             const live = await provider.listModels();
@@ -152,6 +156,12 @@ export class AIService {
             );
             return staticModels;
         }
+    }
+
+    /** The cached live model list when it is still within its TTL. */
+    private freshCacheEntry(providerName: string): string[] | undefined {
+        const cached = this.modelCache.get(providerName);
+        return cached && Date.now() - cached.ts < this.modelCacheTTL ? cached.models : undefined;
     }
 
     /**

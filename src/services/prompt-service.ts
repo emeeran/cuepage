@@ -1,8 +1,9 @@
-import { VideoData, OutputFormat, PerformanceMode, TranscriptSegment, TranscriptSource } from '../types';
+import { VideoData, OutputFormat, PerformanceMode, TranscriptSegment } from '../types';
 import { ValidationUtils } from '../validation';
 import { FORMAT_TEMPLATES, FORMAT_META } from '../templates/format-templates';
 import { FORMAT_CONFIG, FormatConfig } from '../templates/format-config';
 import { escapeYamlScalar, generateFrontmatter, generateVideoIframe } from '../templates';
+import type { NoteContext } from './note-context';
 
 /**
  * Optimized prompt generation service for AI processing
@@ -283,6 +284,8 @@ interface FullPromptContext {
  * - Pre-compiled regex patterns for performance
  * - Readonly template constants for better optimization
  */
+export type { NoteContext };
+
 export class AIPromptService {
     /**
      * The "No timestamps." clause baked into every format template's
@@ -574,11 +577,7 @@ export class AIPromptService {
         provider: string,
         model: string,
         format?: OutputFormat,
-        videoData?: VideoData,
-        videoUrl?: string,
-        segments?: TranscriptSegment[],
-        /** Recorded as `transcript_source` so a note says what it was built from. */
-        transcriptSource?: TranscriptSource,
+        context: NoteContext = {},
     ): string {
         if (!content) return content;
 
@@ -593,52 +592,83 @@ export class AIPromptService {
 
         // The body is model output — untrusted by definition.
         updatedContent = this.sanitizeGeneratedBody(updatedContent);
+        updatedContent = this.applyNoteHeader(updatedContent, format, context, providerValue, modelValue);
+        updatedContent = this.appendNoteSections(updatedContent, format, context, providerValue, modelValue);
 
-        // Deterministic note header: frontmatter + embed (+ thumbnail for
-        // long-form formats). Skipped when the content already carries
-        // frontmatter — then only the ai_* values below are corrected in place.
-        if (format && videoData && videoUrl && !this.hasFrontMatter(updatedContent)) {
-            const header = this.buildNoteHeader(format, videoData, videoUrl, providerValue, modelValue);
-            updatedContent = `${header}\n\n${updatedContent.trimStart()}`;
+        // Validate format structure (remove duplicate iframes, check sections)
+        return format ? this.validateFormatStructure(updatedContent, format) : updatedContent;
+    }
+
+    /**
+     * Deterministic note header (frontmatter + embed, thumbnail for long-form
+     * formats), skipped when the content already carries frontmatter. Then the
+     * ai_* / transcript_source safety net corrects values in place, which also
+     * repairs custom-prompt outputs that made their own frontmatter.
+     */
+    private applyNoteHeader(
+        body: string,
+        format: OutputFormat | undefined,
+        context: NoteContext,
+        provider: string,
+        model: string,
+    ): string {
+        const { videoData, videoUrl, transcriptSource } = context;
+        let updated = body;
+        if (format && videoData && videoUrl && !this.hasFrontMatter(updated)) {
+            const header = this.buildNoteHeader(format, videoData, videoUrl, provider, model);
+            updated = `${header}\n\n${updated.trimStart()}`;
         }
-
-        // Frontmatter safety net (also repairs custom-prompt outputs that made
-        // their own frontmatter).
-        updatedContent = this.ensureFrontMatterValue(updatedContent, 'ai_provider', providerValue);
-        updatedContent = this.ensureFrontMatterValue(updatedContent, 'ai_model', modelValue);
+        updated = this.ensureFrontMatterValue(updated, 'ai_provider', provider);
+        updated = this.ensureFrontMatterValue(updated, 'ai_model', model);
         if (transcriptSource) {
-            updatedContent = this.ensureFrontMatterValue(updatedContent, 'transcript_source', transcriptSource);
+            updated = this.ensureFrontMatterValue(updated, 'transcript_source', transcriptSource);
         }
+        return updated;
+    }
 
-        // Append Resources section ONLY if the format doesn't already have one
-        // (either from its template or from the model's own output).
-        if (videoUrl && format) {
-            const config = FORMAT_CONFIG[format];
-            if (!config?.hasBuiltInResources && !AIPromptService.RESOURCES_HEADING_PATTERN.test(updatedContent)) {
-                updatedContent = this.appendResourcesSection(updatedContent, videoUrl, providerValue, modelValue);
-            }
-        }
+    /**
+     * Append the Resources section ONLY if the format doesn't already have one
+     * (either from its template or from the model's own output).
+     */
+    private appendResourcesIfMissing(
+        body: string,
+        format: OutputFormat,
+        videoUrl: string | undefined,
+        provider: string,
+        model: string,
+    ): string {
+        if (!videoUrl || FORMAT_CONFIG[format]?.hasBuiltInResources) return body;
+        if (AIPromptService.RESOURCES_HEADING_PATTERN.test(body)) return body;
+        return this.appendResourcesSection(body, videoUrl, provider, model);
+    }
+
+    /** Resources, Source attribution and the timestamp index — the sections the model is never trusted with. */
+    private appendNoteSections(
+        body: string,
+        format: OutputFormat | undefined,
+        context: NoteContext,
+        provider: string,
+        model: string,
+    ): string {
+        const { videoUrl, segments } = context;
+        let updated = body;
+
+        if (format) updated = this.appendResourcesIfMissing(updated, format, videoUrl, provider, model);
 
         // Deterministic Source attribution — appended before the timestamp
         // index so the index lands directly above it. A Source section the
         // model (or a custom prompt) already wrote is left alone: not
         // duplicated, not deleted.
-        if (videoUrl && !AIPromptService.SOURCE_HEADING_PATTERN.test(updatedContent)) {
-            updatedContent = this.appendSourceSection(updatedContent, videoUrl, providerValue, modelValue);
+        if (videoUrl && !AIPromptService.SOURCE_HEADING_PATTERN.test(updated)) {
+            updated = this.appendSourceSection(updated, videoUrl, provider, model);
         }
 
         // Deterministic timestamp index for full transcriptions — built here, from
         // the real caption timings, rather than trusting the model to recall them.
         if (format === 'complete-transcription' && videoUrl && segments?.length) {
-            updatedContent = this.insertTimestampedSection(updatedContent, videoUrl, segments);
+            updated = this.insertTimestampedSection(updated, videoUrl, segments);
         }
-
-        // Validate format structure (remove duplicate iframes, check sections)
-        if (format) {
-            updatedContent = this.validateFormatStructure(updatedContent, format);
-        }
-
-        return updatedContent;
+        return updated;
     }
 
     /**
@@ -800,8 +830,8 @@ export class AIPromptService {
 
         while ((match = chapterPattern.exec(description)) !== null) {
             const hours = match[1] ? parseInt(match[1]) : 0;
-            const minutes = parseInt(match[2]!);
-            const seconds = parseInt(match[3]!);
+            const minutes = parseInt(match[2] ?? '0');
+            const seconds = parseInt(match[3] ?? '0');
             const title = (match[4] ?? '').trim();
             const formatted =
                 hours > 0

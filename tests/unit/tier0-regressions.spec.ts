@@ -362,9 +362,7 @@ describe('Tier 0 — templates escape hostile titles', () => {
             'Groq',
             'llama-3.3-70b-versatile',
             'executive-summary',
-            videoData,
-            VIDEO_URL,
-            segments,
+            { videoData, videoUrl: VIDEO_URL, segments },
         );
 
         const parsed = parseFrontmatter(note);
@@ -402,7 +400,10 @@ describe('Prompt assembly regressions', () => {
             'Body text survives.',
         ].join('\n');
 
-        const note = service.processAIResponse(hostile, 'Groq', 'test-model', 'quick-notes', metaData, VIDEO_URL);
+        const note = service.processAIResponse(hostile, 'Groq', 'test-model', 'quick-notes', {
+            videoData: metaData,
+            videoUrl: VIDEO_URL,
+        });
 
         expect(note).not.toContain('<script');
         expect(note).not.toContain('evil.example');
@@ -417,8 +418,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
 
         // Real frontmatter + embed go in front of the rule…
@@ -437,8 +437,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
 
         expect(note.startsWith('---\n')).toBe(true);
@@ -455,8 +454,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
         expect(lowercase.match(/^##\s*resources\b/gim)).toHaveLength(1);
         expect(lowercase).not.toContain('- Video URL:');
@@ -467,8 +465,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
         expect(citations).not.toContain('- Video URL:');
     });
@@ -481,8 +478,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
         expect(leading.match(/^##\s*source\b/gim)).toHaveLength(1);
         expect(leading).toContain('My own attribution');
@@ -493,8 +489,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
         expect(lowercase.match(/^##\s*source\b/gim)).toHaveLength(1);
         expect(lowercase).toContain('Model attribution');
@@ -502,25 +497,17 @@ describe('Prompt assembly regressions', () => {
     });
 
     it('flattens a remote-controlled thumbnail URL and skips it when nothing is left', () => {
-        const hostile = service.processAIResponse(
-            'Body text',
-            'Groq',
-            'llama-3.3-70v',
-            'article',
-            { ...metaData, thumbnail: 'https://img.example/a.jpg\nInjected alt' },
-            VIDEO_URL,
-        );
+        const hostile = service.processAIResponse('Body text', 'Groq', 'llama-3.3-70v', 'article', {
+            videoData: { ...metaData, thumbnail: 'https://img.example/a.jpg\nInjected alt' },
+            videoUrl: VIDEO_URL,
+        });
         expect(hostile).toContain('![Video Thumbnail](https://img.example/a.jpg Injected alt)');
         expect(hostile).not.toContain('a.jpg\nInjected alt');
 
-        const empty = service.processAIResponse(
-            'Body text',
-            'Groq',
-            'llama-3.3-70v',
-            'article',
-            { ...metaData, thumbnail: '  \n\t ' },
-            VIDEO_URL,
-        );
+        const empty = service.processAIResponse('Body text', 'Groq', 'llama-3.3-70v', 'article', {
+            videoData: { ...metaData, thumbnail: '  \n\t ' },
+            videoUrl: VIDEO_URL,
+        });
         expect(empty).not.toContain('![Video Thumbnail]');
     });
 
