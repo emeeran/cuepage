@@ -1,6 +1,7 @@
 import type { HttpErrorCopy } from './error-utils';
 import { AI_MODELS } from '../constants/index';
 import { BaseAIProvider } from './base';
+import { logger } from '../services/logger';
 import type { AIRequestOptions } from '../types';
 import type { OllamaGenerateRequestBody, JsonObject } from '../types/api-responses';
 
@@ -67,10 +68,10 @@ export class OllamaProvider extends BaseAIProvider {
             const host = this.apiBaseUrl.replace(/^https?:\/\//, '').split('/')[0] ?? '';
             const isLoopback = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/i.test(host);
             if (!isLoopback) {
-                // eslint-disable-next-line no-console
-                console.warn(
-                    `[YouTube-to-Note] Ollama endpoint "${this.apiBaseUrl}" is unencrypted HTTP on a ` +
-                        'non-loopback host. Prompts and any API key will be sent in cleartext.',
+                logger.warn(
+                    `Ollama endpoint "${this.apiBaseUrl}" is unencrypted HTTP on a non-loopback host. ` +
+                        'Prompts and any API key will be sent in cleartext.',
+                    'Ollama',
                 );
             }
         }
@@ -108,7 +109,7 @@ export class OllamaProvider extends BaseAIProvider {
 
             await this.handleAPIError(response);
 
-            const data = await response.json();
+            const data = (await response.json()) as JsonObject;
             if (!this.validateResponse(data, ['response'])) {
                 throw new Error('Invalid response format from Ollama API');
             }
@@ -194,7 +195,7 @@ export class OllamaProvider extends BaseAIProvider {
             }
             return error;
         }
-        return new Error(`Ollama processing failed: ${error}`);
+        return new Error(`Ollama processing failed: ${String(error)}`);
     }
 
     private arrayBufferToBase64(buffer: ArrayBuffer): string {

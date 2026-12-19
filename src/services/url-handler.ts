@@ -49,7 +49,6 @@ export class UrlHandler {
     /**
      * Check if a file is a temporary YouTube clipper file
      */
-    // eslint-disable-next-line complexity
     private isTempFile(file: TFile, content: string): boolean {
         try {
             // 1. Contains the hidden marker (most reliable)
@@ -325,7 +324,7 @@ export class UrlHandler {
                 });
 
                 // Defer into the plugin main loop
-                setTimeout(() => {
+                window.setTimeout(() => {
                     this.onUrlDetected(result);
                 }, 200);
             } else {
@@ -352,12 +351,10 @@ export class UrlHandler {
             // Try clipboard first
             let text = '';
             try {
-                // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-                // @ts-ignore
-                if (navigator?.clipboard?.readText) {
-                    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-                    // @ts-ignore
-                    text = (await navigator.clipboard.readText()) ?? '';
+                // Optional at runtime: some webviews have no async clipboard.
+                const clipboard = navigator.clipboard as Clipboard | undefined;
+                if (clipboard?.readText) {
+                    text = await clipboard.readText();
                 }
             } catch (error) {
                 logger.debug('Could not read clipboard', 'UrlHandler', {

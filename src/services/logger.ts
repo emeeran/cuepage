@@ -1,5 +1,9 @@
 /**
- * Minimal logger: a level flag over console.debug/log/warn/error.
+ * Minimal logger: a level flag over console.debug/warn/error.
+ *
+ * DEBUG and INFO both go to `console.debug`, which the developer console hides
+ * unless "Verbose" is on — Obsidian's guidelines ask that the console show only
+ * errors (and warnings) by default.
  */
 
 export enum LogLevel {
@@ -35,9 +39,6 @@ function log(lvl: LogLevel, message: string, context?: string, data?: Record<str
 
     const line = `${context ? `[${context}] ` : ''}${message}${data ? ` ${stringifyLogData(data)}` : ''}`;
     switch (lvl) {
-        case LogLevel.DEBUG:
-            console.debug(line);
-            break;
         case LogLevel.WARN:
             console.warn(line);
             break;
@@ -45,7 +46,7 @@ function log(lvl: LogLevel, message: string, context?: string, data?: Record<str
             console.error(line);
             break;
         default:
-            console.log(line);
+            console.debug(line);
     }
 }
 

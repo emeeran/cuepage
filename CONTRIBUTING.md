@@ -130,9 +130,11 @@ The plugin is released from a tag; CI builds and publishes the assets.
 
     `npm version` bumps `package.json`, then runs `version-bump.mjs`, which writes the same
     version into `manifest.json` and appends `{ "x.y.z": minAppVersion }` to `versions.json`
-    (sorted, strict x.y.z validated), and stages both. It also creates the `v x.y.z` tag.
+    (sorted, strict x.y.z validated), and stages both. It also creates the `x.y.z` tag — no
+    `v` prefix (`.npmrc` sets `tag-version-prefix`), because Obsidian installs from the release
+    whose tag equals the manifest version exactly.
 
-4. Pushing the `v*` tag triggers the release job, which builds and attaches `main.js`,
+4. Pushing the `x.y.z` tag triggers the release job, which builds and attaches `main.js`,
    `manifest.json` and `styles.css` to the GitHub release. Those three files are what users
    install.
 

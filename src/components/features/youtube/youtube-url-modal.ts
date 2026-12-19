@@ -1,7 +1,7 @@
-/* eslint-disable max-lines */
 import { BaseModal } from '../../common/base-modal';
 import { handleError } from '../../../services/error-handler';
 import { errorMessage, logger } from '../../../services/logger';
+import { asyncListener } from '../../../dom';
 import { MESSAGES } from '../../../constants/index';
 import { PROVIDER_MODEL_OPTIONS } from '../../../ai/api';
 import { BatchItemResult, OutputFormat, ProcessingOptions, ProcessingResult, ProgressUpdate } from '../../../types';
@@ -49,10 +49,23 @@ import { App, EventRef, Notice, requestUrl } from 'obsidian';
  * (stage-driven) progress, and renders per-URL results with attribution.
  */
 
-const PROCESS_BUTTON_HTML = [
-    '<span class="ytc-btn-icon">✨</span>',
-    '<span class="ytc-btn-label">Create note</span>',
-].join('');
+/** The process button's resting content. */
+const PROCESS_BUTTON = { icon: '✨', label: 'Create note' } as const;
+
+/** An action button's content: an icon span and a label span, built as DOM (never HTML strings). */
+function setButtonContent(button: HTMLElement, icon: string, label: string): void {
+    button.empty();
+    button.createSpan({ cls: 'ytc-btn-icon', text: icon });
+    button.createSpan({ cls: 'ytc-btn-label', text: label });
+}
+
+/** The modal's title icon (note + play button), parsed once from static markup. */
+const TITLE_ICON_SVG =
+    '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" width="24" height="24"><defs><linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#1a1a2e"/><stop offset="100%" stop-color="#16213e"/></linearGradient></defs><rect width="128" height="128" rx="24" fill="url(#bg)"/><g transform="translate(22, 16)"><rect width="60" height="76" rx="6" fill="#fff" opacity="0.95"/><rect x="8" y="12" width="44" height="3" rx="1.5" fill="#1a1a2e" opacity="0.5"/><rect x="8" y="22" width="36" height="3" rx="1.5" fill="#1a1a2e" opacity="0.35"/><rect x="8" y="32" width="40" height="3" rx="1.5" fill="#1a1a2e" opacity="0.35"/><rect x="8" y="42" width="30" height="3" rx="1.5" fill="#1a1a2e" opacity="0.35"/><rect x="8" y="52" width="38" height="3" rx="1.5" fill="#1a1a2e" opacity="0.35"/><rect x="8" y="62" width="24" height="3" rx="1.5" fill="#1a1a2e" opacity="0.35"/></g><g transform="translate(72, 72)"><rect width="44" height="32" rx="10" fill="#FF0000"/><polygon points="18,8 18,24 32,16" fill="#fff"/></g></svg>';
+
+function titleIcon(): Element {
+    return new DOMParser().parseFromString(TITLE_ICON_SVG, 'image/svg+xml').documentElement;
+}
 
 /** The parts of a YouTube oEmbed answer the preview renders. */
 interface PreviewMetadata {
@@ -295,8 +308,7 @@ export class YouTubeUrlModal extends BaseModal {
 
         const title = topBar.createEl('h2');
         const iconSpan = title.createSpan({ cls: 'ytc-title-icon' });
-        iconSpan.innerHTML =
-            '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" width="24" height="24"><defs><linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#1a1a2e"/><stop offset="100%" stop-color="#16213e"/></linearGradient></defs><rect width="128" height="128" rx="24" fill="url(#bg)"/><g transform="translate(22, 16)"><rect width="60" height="76" rx="6" fill="#fff" opacity="0.95"/><rect x="8" y="12" width="44" height="3" rx="1.5" fill="#1a1a2e" opacity="0.5"/><rect x="8" y="22" width="36" height="3" rx="1.5" fill="#1a1a2e" opacity="0.35"/><rect x="8" y="32" width="40" height="3" rx="1.5" fill="#1a1a2e" opacity="0.35"/><rect x="8" y="42" width="30" height="3" rx="1.5" fill="#1a1a2e" opacity="0.35"/><rect x="8" y="52" width="38" height="3" rx="1.5" fill="#1a1a2e" opacity="0.35"/><rect x="8" y="62" width="24" height="3" rx="1.5" fill="#1a1a2e" opacity="0.35"/></g><g transform="translate(72, 72)"><rect width="44" height="32" rx="10" fill="#FF0000"/><polygon points="18,8 18,24 32,16" fill="#fff"/></g></svg>';
+        iconSpan.appendChild(titleIcon());
         title.appendText(' YouTube to Note');
         this.headerEl = title;
 
@@ -446,12 +458,15 @@ export class YouTubeUrlModal extends BaseModal {
         refreshBtn.type = 'button';
         refreshBtn.title = 'Refresh the model list';
         refreshBtn.setAttribute('aria-label', 'Refresh Models');
-        refreshBtn.addEventListener('click', async e => {
-            e.stopPropagation();
-            refreshBtn.textContent = '⏳';
-            await this.fetchModelsForCurrentProvider();
-            refreshBtn.textContent = '↻';
-        });
+        refreshBtn.addEventListener(
+            'click',
+            asyncListener(async e => {
+                e.stopPropagation();
+                refreshBtn.textContent = '⏳';
+                await this.fetchModelsForCurrentProvider();
+                refreshBtn.textContent = '↻';
+            }, 'Modal'),
+        );
 
         const starBtn = group.createEl('button', { cls: 'ytc-icon-btn', text: '☆' });
         starBtn.type = 'button';
@@ -627,7 +642,7 @@ export class YouTubeUrlModal extends BaseModal {
             if (!isCurrent()) return;
 
             if (response.status === 200) {
-                this.renderPreviewMetadata(videoId, response.json);
+                this.renderPreviewMetadata(videoId, response.json as PreviewMetadata);
             } else {
                 this.renderPreviewFallback(videoId);
             }
@@ -677,7 +692,8 @@ export class YouTubeUrlModal extends BaseModal {
 
         const currentProvider = this.providerSelect.value;
 
-        this.modelSelect.innerHTML = '<option value="">Loading models...</option>';
+        this.modelSelect.empty();
+        this.modelSelect.createEl('option', { text: 'Loading models...' }).value = '';
         this.modelSelect.disabled = true;
 
         let models: string[];
@@ -696,7 +712,7 @@ export class YouTubeUrlModal extends BaseModal {
             }
         }
 
-        this.modelSelect.innerHTML = '';
+        this.modelSelect.empty();
 
         if (models.length > 0) {
             const countOption = this.modelSelect.createEl('option', { cls: 'ytc-model-count-option' });
@@ -826,33 +842,41 @@ export class YouTubeUrlModal extends BaseModal {
         this.copyPathButton = this.secondaryActionsRow.createEl('button', {
             cls: 'ytc-action-btn ytc-secondary-btn',
         });
-        this.copyPathButton.innerHTML =
-            '<span class="ytc-btn-icon">📋</span><span class="ytc-btn-label">Copy Path</span>';
+        setButtonContent(this.copyPathButton, '📋', 'Copy Path');
         this.copyPathButton.title = 'Copy Path';
-        this.copyPathButton.addEventListener('click', () => this.handleCopyPath());
+        this.copyPathButton.addEventListener(
+            'click',
+            asyncListener(() => this.handleCopyPath(), 'Modal'),
+        );
 
         this.openButton = this.secondaryActionsRow.createEl('button', {
             cls: 'ytc-action-btn ytc-secondary-btn',
         });
-        this.openButton.innerHTML = '<span class="ytc-btn-icon">📄</span><span class="ytc-btn-label">Open</span>';
+        setButtonContent(this.openButton, '📄', 'Open');
         this.openButton.title = 'Open';
-        this.openButton.addEventListener('click', () => this.handleOpenFile());
+        this.openButton.addEventListener(
+            'click',
+            asyncListener(() => this.handleOpenFile(), 'Modal'),
+        );
 
         const processAnotherBtn = this.secondaryActionsRow.createEl('button', {
             cls: 'ytc-action-btn ytc-primary-btn',
         });
-        processAnotherBtn.innerHTML = '<span class="ytc-btn-icon">🔄</span><span class="ytc-btn-label">New</span>';
+        setButtonContent(processAnotherBtn, '🔄', 'New');
         processAnotherBtn.title = 'Process New';
         processAnotherBtn.addEventListener('click', () => {
             this.showInputState();
         });
 
         this.processButton = container.createEl('button', { cls: 'ytc-action-btn ytc-primary-btn' });
-        this.processButton.innerHTML = PROCESS_BUTTON_HTML;
+        setButtonContent(this.processButton, PROCESS_BUTTON.icon, PROCESS_BUTTON.label);
         this.processButton.addClass('ytc-process-btn');
         this.processButton.addClass('is-visible');
         this.processButton.title = MESSAGES.MODALS.PROCESS;
-        this.processButton.addEventListener('click', () => this.handleProcess());
+        this.processButton.addEventListener(
+            'click',
+            asyncListener(() => this.handleProcess(), 'Modal'),
+        );
 
         this.updateProcessButtonState();
     }
@@ -863,7 +887,7 @@ export class YouTubeUrlModal extends BaseModal {
         if (this.processButton) {
             this.processButton.classList.add('is-visible');
             this.processButton.disabled = false;
-            this.processButton.innerHTML = PROCESS_BUTTON_HTML;
+            setButtonContent(this.processButton, PROCESS_BUTTON.icon, PROCESS_BUTTON.label);
         }
         if (this.secondaryActionsRow) {
             this.secondaryActionsRow.classList.remove('is-visible');
@@ -1183,8 +1207,7 @@ export class YouTubeUrlModal extends BaseModal {
         if (this.processButton) {
             this.processButton.classList.add('is-visible');
             this.processButton.disabled = true;
-            this.processButton.innerHTML =
-                '<span class="ytc-btn-icon">⏳</span><span class="ytc-btn-label">Processing...</span>';
+            setButtonContent(this.processButton, '⏳', 'Processing...');
         }
         if (this.secondaryActionsRow) {
             this.secondaryActionsRow.classList.remove('is-visible');
@@ -1384,7 +1407,7 @@ export class YouTubeUrlModal extends BaseModal {
         if (this.processButton) {
             this.processButton.disabled = false;
             this.processButton.classList.add('is-visible');
-            this.processButton.innerHTML = PROCESS_BUTTON_HTML;
+            setButtonContent(this.processButton, PROCESS_BUTTON.icon, PROCESS_BUTTON.label);
         }
         if (this.openButton) {
             this.openButton.classList.remove('is-visible');
@@ -1436,10 +1459,7 @@ export class YouTubeUrlModal extends BaseModal {
         const actions = this.resultContainer.createDiv('ytc-error-actions');
 
         this.retryButton = actions.createEl('button', { cls: 'ytc-action-btn ytc-secondary-btn' });
-        this.retryButton.innerHTML = [
-            '<span class="ytc-btn-icon">🔄</span>',
-            `<span class="ytc-btn-label">${formatRetryLabel(failures.length)}</span>`,
-        ].join('');
+        setButtonContent(this.retryButton, '🔄', formatRetryLabel(failures.length));
         this.retryButton.title = 'Retry only the videos that failed — notes already created are kept';
         this.retryButton.addEventListener('click', () => void this.handleRetry());
 
@@ -1447,15 +1467,13 @@ export class YouTubeUrlModal extends BaseModal {
         // already succeeded; otherwise the two buttons would do the same thing.
         if (failures.length < this.results.length) {
             this.retryAllButton = actions.createEl('button', { cls: 'ytc-action-btn ytc-secondary-btn' });
-            this.retryAllButton.innerHTML =
-                '<span class="ytc-btn-icon">🔁</span><span class="ytc-btn-label">Retry all</span>';
+            setButtonContent(this.retryAllButton, '🔁', 'Retry all');
             this.retryAllButton.title = 'Re-run every video, including the ones that already saved';
             this.retryAllButton.addEventListener('click', () => void this.handleRetryAll());
         }
 
         this.copyErrorButton = actions.createEl('button', { cls: 'ytc-action-btn ytc-secondary-btn' });
-        this.copyErrorButton.innerHTML =
-            '<span class="ytc-btn-icon">📋</span><span class="ytc-btn-label">Copy error</span>';
+        setButtonContent(this.copyErrorButton, '📋', 'Copy error');
         this.copyErrorButton.title = 'Copy the error message';
         this.copyErrorButton.addEventListener('click', () => void this.handleCopyError());
     }
@@ -1517,7 +1535,7 @@ export class YouTubeUrlModal extends BaseModal {
     /** Clipboard API fallback for environments where writeText is unavailable. */
     private copyErrorWithFallback(): boolean {
         try {
-            const textarea = document.createElement('textarea');
+            const textarea = createEl('textarea');
             textarea.value = this.lastErrorMessage;
             textarea.setAttribute('readonly', 'true');
             textarea.className = 'ytc-offscreen-copy';
@@ -1534,11 +1552,11 @@ export class YouTubeUrlModal extends BaseModal {
 
     private flashButtonLabel(button: HTMLButtonElement | undefined, text: string): void {
         if (!button) return;
-        const original = button.innerHTML;
+        const original = Array.from(button.childNodes);
         button.textContent = text;
         this.later(() => {
             if (button.isConnected) {
-                button.innerHTML = original;
+                button.replaceChildren(...original);
             }
         }, 1500);
     }
@@ -1554,7 +1572,7 @@ export class YouTubeUrlModal extends BaseModal {
         }
         if (this.processButton) {
             this.processButton.disabled = false;
-            this.processButton.innerHTML = PROCESS_BUTTON_HTML;
+            setButtonContent(this.processButton, PROCESS_BUTTON.icon, PROCESS_BUTTON.label);
         }
         // Deliberately no error Notice — cancelling is not a failure.
         this.setValidationMessage('⏹️ Processing cancelled.', 'info');

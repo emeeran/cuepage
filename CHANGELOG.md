@@ -5,10 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-<!-- Shipped 2.2.0 on 2026-09-07. Next release: 2.3.0 (plugin + extension are versioned independently; see
+<!-- Shipped 2.3.0 on 2026-12-19. Next release: 2.4.0 (plugin + extension are versioned independently; see
      CONTRIBUTING.md for the release flow and extension/PUBLISH.md for the extension). -->
 
 ## [Unreleased]
+
+## [2.3.0] - 2026-12-19
+
+First release prepared for Obsidian's community plugin directory.
 
 ### Added
 
@@ -36,6 +40,26 @@ auto-captions | gemini` in the frontmatter.
 
 ### Changed
 
+- **Ready for the community plugin directory.** Lint now runs `eslint-plugin-obsidianmd`'s
+  recommended rules — the ones the directory's automated review applies — from the repo root,
+  and the code passes them with no errors:
+    - The yt-dlp fallback loads Node's `child_process`/`fs`/`os`/`path` on first use and only in
+      the desktop app, instead of at plugin load, which would have failed on mobile.
+    - No `innerHTML`: buttons and the title icon are built as DOM.
+    - Untyped YouTube and provider JSON is typed and checked instead of flowing through `any`.
+    - Async click handlers log failures instead of leaving unhandled rejections.
+    - Routine log lines go to `console.debug`, hidden by default; only warnings and errors
+      show in the console.
+    - The transcript cache uses the vault's configured config folder, not a hardcoded
+      `.obsidian`.
+    - "Clear Keys" confirms in the plugin's own dialog instead of the browser's `confirm()`.
+    - A regex lookbehind (unsupported on iOS before 16.4) is gone.
+    - `minAppVersion` is now 0.16.0, the oldest Obsidian with every API the plugin calls.
+    - The README gains the **Disclosures** section the developer policies ask for: network use,
+      accounts, and files outside the vault.
+    - Releases are tagged `x.y.z`, without the `v` prefix, because Obsidian installs from the
+      release whose tag equals the manifest version.
+    - `lint-staged` was replaced by `nano-staged`, and `builtin-modules` by `node:module`.
 - **A wider, simpler main window.** The modal is ~760px wide and fits on screen without
   scrolling. Format, Provider and Model sit side by side and are always visible (the
   "AI configuration" toggle and its panel are gone); instructions open from a small
@@ -51,6 +75,9 @@ auto-captions | gemini` in the frontmatter.
   was written. New setting _Require a transcript_ (on); turn it off for the old behaviour.
 
 ### Fixed
+
+- **Cancelling before yt-dlp has started** is now honoured. Previously the cancel could be
+  missed, and the run hung until yt-dlp's own timeout.
 
 - **Long formats are no longer cut off by the 4,096-token default.** Every format used the
   same output limit, so an Article, Technical Analysis or Full Transcript often stopped

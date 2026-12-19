@@ -2,7 +2,7 @@ import type { HttpErrorCopy } from './error-utils';
 import { API_ENDPOINTS, AI_MODELS } from '../constants/index';
 import { BaseAIProvider } from './base';
 import type { AIRequestOptions } from '../types';
-import type { OpenAICompatibleResponse } from '../types/api-responses';
+import type { JsonObject, OpenAICompatibleResponse } from '../types/api-responses';
 
 /**
  * Groq AI provider implementation
@@ -50,7 +50,7 @@ export class GroqProvider extends BaseAIProvider {
         };
     }
 
-    protected createRequestBody(prompt: string, options?: AIRequestOptions): any {
+    protected createRequestBody(prompt: string, options?: AIRequestOptions): JsonObject {
         return this.openAIChatBody(
             prompt,
             options,

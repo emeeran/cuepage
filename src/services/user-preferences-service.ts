@@ -45,6 +45,12 @@ function migrateFormatName(oldFormat: string): string | null {
     return migrationMap[oldFormat] ?? null;
 }
 
+/** What localStorage may hold: an older version's format names, or anything a user edited in. */
+type StoredPreferences = Omit<Partial<UserPreferences>, 'formatUsage' | 'lastFormat'> & {
+    formatUsage?: Record<string, unknown>;
+    lastFormat?: string;
+};
+
 export class UserPreferencesService {
     private static readonly STORAGE_KEY = 'yt-clipper-user-preferences';
     private static readonly DEFAULT_PREFERENCES: UserPreferences = {
@@ -67,7 +73,7 @@ export class UserPreferencesService {
         try {
             const stored = localStorage.getItem(this.STORAGE_KEY);
             if (stored) {
-                const parsed = JSON.parse(stored);
+                const parsed = JSON.parse(stored) as StoredPreferences;
                 // Migrate old format names to new ones
                 const formatUsage = parsed.formatUsage ?? {};
                 const migratedFormatUsage: Record<string, number> = {};
@@ -78,15 +84,16 @@ export class UserPreferencesService {
                     const newKey = migrateFormatName(key) ?? key;
                     migratedFormatUsage[newKey] = (migratedFormatUsage[newKey] ?? 0) + (value as number);
                 }
-                parsed.formatUsage = migratedFormatUsage as Record<OutputFormat, number>;
                 // Also migrate lastFormat if needed
-                if (parsed.lastFormat) {
-                    const migratedLastFormat = migrateFormatName(parsed.lastFormat);
-                    if (migratedLastFormat) {
-                        parsed.lastFormat = migratedLastFormat as OutputFormat;
-                    }
-                }
-                return { ...this.DEFAULT_PREFERENCES, ...parsed };
+                const lastFormat = parsed.lastFormat
+                    ? (migrateFormatName(parsed.lastFormat) ?? parsed.lastFormat)
+                    : undefined;
+                return {
+                    ...this.DEFAULT_PREFERENCES,
+                    ...(parsed as Partial<UserPreferences>),
+                    formatUsage: migratedFormatUsage,
+                    ...(lastFormat ? { lastFormat: lastFormat as OutputFormat } : {}),
+                };
             }
         } catch (error) {
             logger.warn(

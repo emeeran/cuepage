@@ -416,12 +416,11 @@ describe('settings tab — prompt templates', () => {
 
 describe('settings tab — Clear Keys', () => {
     it('clears every stored key on disk and keeps them cleared after re-render', async () => {
-        jest.spyOn(window, 'confirm').mockReturnValue(true);
         const m = mount(
             makeSettings({ geminiApiKey: GEMINI_KEY, openRouterApiKey: OPENROUTER_KEY, useEnvironmentVariables: true }),
         );
         (m.el.querySelector('button.mod-warning') as HTMLButtonElement).click();
-        await flush();
+        await answerConfirmation(true);
 
         expect(m.lastSaved()?.geminiApiKey).toBe('');
         expect(m.lastSaved()?.openRouterApiKey).toBe('');
@@ -430,19 +429,17 @@ describe('settings tab — Clear Keys', () => {
     });
 
     it('clears keys even when no provider remains (clearing must not be blocked by validation)', async () => {
-        jest.spyOn(window, 'confirm').mockReturnValue(true);
         const m = mount(makeSettings({ geminiApiKey: GEMINI_KEY }));
         (m.el.querySelector('button.mod-warning') as HTMLButtonElement).click();
-        await flush();
+        await answerConfirmation(true);
 
         expect(m.lastSaved()?.geminiApiKey).toBe('');
     });
 
     it('does nothing when the confirmation is declined', async () => {
-        jest.spyOn(window, 'confirm').mockReturnValue(false);
         const m = mount(makeSettings({ geminiApiKey: GEMINI_KEY }));
         (m.el.querySelector('button.mod-warning') as HTMLButtonElement).click();
-        await flush();
+        await answerConfirmation(false);
         expect(m.onSettingsChange).not.toHaveBeenCalled();
     });
 });

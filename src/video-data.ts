@@ -195,7 +195,6 @@ export class YouTubeVideoService {
      * fail is the run aborted — with the oEmbed error, which is the more
      * specific of the two.
      */
-    // eslint-disable-next-line complexity
     private async getVideoMetadata(videoId: string, signal?: AbortSignal): Promise<VideoMetadata> {
         const cacheKey = this.getCacheKey('metadata', videoId);
         const cached = this.cache?.get<VideoMetadata>(cacheKey);
@@ -270,8 +269,8 @@ export class YouTubeVideoService {
                 duration?: number;
                 publishedAt?: string;
             } = {
-                // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty title falls back too
-                title: data.title || 'Unknown Title',
+                // An empty title falls back too, not only a missing one.
+                title: data.title !== undefined && data.title !== '' ? data.title : 'Unknown Title',
                 thumbnail: data.thumbnail_url,
                 author_name: data.author_name,
             };

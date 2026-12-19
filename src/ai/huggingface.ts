@@ -2,6 +2,7 @@ import type { HttpErrorCopy } from './error-utils';
 import { AI_MODELS, API_ENDPOINTS } from '../constants/index';
 import { BaseAIProvider } from './base';
 import type { AIRequestOptions } from '../types';
+import type { JsonObject } from '../types/api-responses';
 
 /**
  * Hugging Face provider implementation, speaking to HF's OpenAI-compatible
@@ -120,7 +121,7 @@ export class HuggingFaceProvider extends BaseAIProvider {
 
             await this.handleAPIError(response);
 
-            const data = await response.json();
+            const data = (await response.json()) as JsonObject;
             this.reportFinishReason(this.openAIFinishReason(data), options);
             return this.extractContent(data);
         } catch (error) {
@@ -132,7 +133,7 @@ export class HuggingFaceProvider extends BaseAIProvider {
                 }
                 throw error;
             }
-            throw new Error(`Hugging Face processing failed: ${error}`, { cause: error });
+            throw new Error(`Hugging Face processing failed: ${String(error)}`, { cause: error });
         }
     }
 
@@ -143,7 +144,7 @@ export class HuggingFaceProvider extends BaseAIProvider {
         };
     }
 
-    protected createRequestBody(prompt: string, options?: AIRequestOptions): any {
+    protected createRequestBody(prompt: string, options?: AIRequestOptions): JsonObject {
         // OpenAI-compatible chat body via the shared helper — the router has
         // no legacy `inputs`/`parameters` pipeline endpoint anymore.
         return this.openAIChatBody(prompt, options);

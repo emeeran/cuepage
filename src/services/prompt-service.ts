@@ -135,7 +135,7 @@ export const withTimestampParam = (videoUrl: string, seconds: number): string =>
  */
 const sanitizeInlineText = (value: string): string =>
     String(value ?? '')
-        // eslint-disable-next-line no-control-regex
+        // eslint-disable-next-line no-control-regex -- stripping control characters is the point
         .replace(/[\u0000-\u001f\u007f]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();

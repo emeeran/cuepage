@@ -1,4 +1,3 @@
-/* eslint-disable max-lines */
 import { handleError } from './services/error-handler';
 import { errorMessage, logger, LogLevel, setLogLevel } from './services/logger';
 import { MESSAGES } from './constants/index';
@@ -410,7 +409,6 @@ export default class YoutubeClipperPlugin extends Plugin {
         }
     }
 
-    // eslint-disable-next-line max-lines-per-function
     private async openYouTubeUrlModal(initialUrl?: string): Promise<void> {
         logger.debug('[YT-CLIPPER] openYouTubeUrlModal called', 'Plugin', { initialUrl });
         if (this.isUnloading) {
@@ -533,7 +531,6 @@ export default class YoutubeClipperPlugin extends Plugin {
      * `url` is the YouTube video URL; `options` carries per-run overrides,
      * the progress callback and the abort signal.
      */
-    // eslint-disable-next-line max-lines-per-function, complexity
     async processYouTubeVideo(url: string, options: ProcessRunOptions = {}): Promise<ProcessingResult> {
         const {
             format = 'executive-summary',
@@ -876,7 +873,6 @@ export default class YoutubeClipperPlugin extends Plugin {
      * (no captions, YouTube blocking or throttling the download); or `failed`, which
      * nothing can (private, removed, restricted) — already shown to the user.
      */
-    // eslint-disable-next-line max-lines-per-function, complexity
     private async fetchTranscript(
         videoService: YouTubeVideoService,
         videoId: string,
@@ -1092,7 +1088,7 @@ export default class YoutubeClipperPlugin extends Plugin {
     }
 
     private async loadSettings(): Promise<void> {
-        const loadedData = await this.loadData();
+        const loadedData = (await this.loadData()) as unknown;
         // data.json holds plaintext API keys and processing history — log a
         // redacted summary, never the object itself.
         logger.debug('[YT-CLIPPER] Settings loaded from data.json:', 'Plugin', redactPluginData(loadedData));

@@ -2,6 +2,7 @@ import type { HttpErrorCopy } from './error-utils';
 import { AI_MODELS } from '../constants/index';
 import { BaseAIProvider } from './base';
 import type { AIRequestOptions } from '../types';
+import type { JsonObject } from '../types/api-responses';
 
 /**
  * OpenRouter API provider implementation
@@ -43,7 +44,7 @@ export class OpenRouterProvider extends BaseAIProvider {
 
             await this.handleAPIError(response);
 
-            const data = await response.json();
+            const data = (await response.json()) as JsonObject;
 
             if (!this.validateResponse(data, ['choices', '0', 'message', 'content'])) {
                 throw new Error('Invalid response format from OpenRouter API');
@@ -55,7 +56,7 @@ export class OpenRouterProvider extends BaseAIProvider {
             if (error instanceof Error) {
                 throw error;
             }
-            throw new Error(`OpenRouter processing failed: ${error}`, { cause: error });
+            throw new Error(`OpenRouter processing failed: ${String(error)}`, { cause: error });
         }
     }
 
@@ -68,7 +69,7 @@ export class OpenRouterProvider extends BaseAIProvider {
         };
     }
 
-    protected createRequestBody(prompt: string, options?: AIRequestOptions): any {
+    protected createRequestBody(prompt: string, options?: AIRequestOptions): JsonObject {
         return this.openAIChatBody(
             prompt,
             options,

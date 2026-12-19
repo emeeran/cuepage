@@ -56,13 +56,18 @@ setting and troubleshooting case.**
 - **Per-run controls** — choose provider, model, performance mode, max tokens, temperature, and
   free-form user instructions for each note.
 - **Processing history** — tracks processed videos (provider, model, format, file path).
-- **Mobile-friendly** — the manifest declares `isDesktopOnly: false`, the transcript and
-  metadata fetches go through Obsidian's CORS-free `requestUrl`, and there are no Node-only
-  APIs.
+- **Mobile-friendly** — the transcript and metadata fetches go through Obsidian's CORS-free
+  `requestUrl`. The one Node-only feature, the optional yt-dlp fallback, loads only in the
+  desktop app and is skipped on mobile.
 
 ## Installation
 
-### From a release
+### From Obsidian
+
+Open **Settings → Community plugins → Browse**, search for **YouTube to Note**, then
+**Install** and **Enable**.
+
+### From a release (manual)
 
 1. Copy `main.js`, `manifest.json`, and `styles.css` into
    `<vault>/.obsidian/plugins/youtube-to-note/`.
@@ -76,6 +81,30 @@ npm run build      # produces main.js via esbuild
 ```
 
 Then copy the three files above into the plugin folder.
+
+## Disclosures
+
+As Obsidian's developer policies ask, here is what the plugin does beyond your vault:
+
+- **Network use.** To make a note, the plugin contacts:
+    - **YouTube** (`youtube.com`, and `img.youtube.com` for thumbnails) for the video's title,
+      thumbnail, description and captions;
+    - **the AI provider you choose** (Google Gemini, Groq, OpenRouter, Hugging Face, Ollama Cloud,
+      or your own Ollama server), which receives the transcript, the video's metadata and your
+      instructions. With Gemini, the YouTube link itself may also be sent so Gemini can watch
+      the video, or transcribe it when it has no captions.
+
+    Nothing is sent anywhere else. There is no telemetry, no analytics and no ads.
+
+- **Accounts.** You need an account and API key with at least one AI provider (local Ollama
+  excepted). Those providers may charge for usage; the plugin itself is free.
+- **Files outside the vault.** Only if you turn on the **yt-dlp fallback** (desktop only, off by
+  default): the plugin runs the `yt-dlp` program you have installed, which writes caption files to
+  your system's temporary folder; the plugin reads them and deletes them. If you also set
+  _yt-dlp cookies browser_, yt-dlp reads that browser's YouTube cookies. Nothing else outside
+  the vault is read or written.
+- **API keys** are stored in the plugin's `data.json` in your vault, unless you use
+  environment-variable mode (below).
 
 ## Configuring providers
 

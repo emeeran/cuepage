@@ -48,7 +48,9 @@ const CALLOUT_TITLE = /^\s*>\s*\[![\w-]+\][+-]?\s*(.*)$/;
  * Bracketed text that is not markdown syntax: not a link `[x](…)`, not a
  * wikilink `[[x]]`, not a callout `[!x]`, not a footnote `[^x]`.
  */
-const BRACKETED = /(?<![[!\\])\[([^[\]\n]{2,})\](?![([:])/g;
+// The character before the `[` is matched (group 1) rather than looked behind:
+// lookbehind is unsupported on iOS before 16.4, where the plugin also runs.
+const BRACKETED = /(^|[^[!\\])\[([^[\]\n]{2,})\](?![([:])/g;
 
 /** Bracketed text the templates legitimately ask for in the finished note. */
 const ALLOWED_BRACKETED = [
@@ -78,7 +80,7 @@ const leftoverPlaceholders = (body: string): string[] => {
     const prose = body.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
     const found = new Set<string>();
     for (const match of prose.matchAll(BRACKETED)) {
-        const inner = (match[1] ?? '').trim();
+        const inner = (match[2] ?? '').trim();
         if (!ALLOWED_BRACKETED.some(pattern => pattern.test(inner))) found.add(`[${inner}]`);
     }
     return [...found];

@@ -1,4 +1,3 @@
-/* eslint-disable max-lines */
 import { SecureConfigService } from './secure-config';
 import { isOllamaCloudEndpoint, resolveOllamaApiBase } from './ai/ollama';
 import { DEFAULT_SETTINGS } from './constants/defaults';
@@ -9,6 +8,7 @@ import { handleError } from './services/error-handler';
 import { FORMAT_META } from './templates/format-templates';
 import { FORMAT_ORDER } from './components/features/youtube/youtube-modal-utils';
 import { errorMessage, logger } from './services/logger';
+import { asyncListener } from './dom';
 
 interface PluginWithSettings extends Plugin {
     settings: YouTubePluginSettings;
@@ -151,7 +151,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
             const rect = manageBtn.getBoundingClientRect();
             dropdown.style.setProperty('--ytc-menu-top', `${rect.bottom + 4}px`);
             dropdown.style.setProperty('--ytc-menu-right', `${window.innerWidth - rect.right}px`);
-            setTimeout(() => {
+            window.setTimeout(() => {
                 document.addEventListener('click', function dismiss(ev) {
                     if (!dropdown.contains(ev.target as Node)) {
                         dropdown.remove();
@@ -164,7 +164,10 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         const resetBtn = actions.createEl('button', { cls: `${CSS_PREFIX}-header-btn` });
         resetBtn.textContent = '🔄';
         resetBtn.title = 'Reset';
-        resetBtn.addEventListener('click', async () => this.resetToDefaults());
+        resetBtn.addEventListener(
+            'click',
+            asyncListener(async () => this.resetToDefaults(), 'Settings'),
+        );
     }
 
     private updateHeaderBadge(isReady: boolean): void {
@@ -256,9 +259,12 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         epInput.type = 'text';
         epInput.placeholder = DEFAULT_OLLAMA_ENDPOINT;
         epInput.value = this.settings.ollamaEndpoint || DEFAULT_OLLAMA_ENDPOINT;
-        epInput.addEventListener('change', async () => {
-            await this.updateSetting('ollamaEndpoint', epInput.value.trim());
-        });
+        epInput.addEventListener(
+            'change',
+            asyncListener(async () => {
+                await this.updateSetting('ollamaEndpoint', epInput.value.trim());
+            }, 'Settings'),
+        );
     }
 
     private createAPIKeyCard(
@@ -289,19 +295,22 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         input.placeholder = opts.placeholder;
         const actualKey = this.secureConfig.getApiKey(opts.key);
         input.value = actualKey ? this.secureConfig.getMaskedApiKey(opts.key) : '';
-        input.addEventListener('change', async () => {
-            const value = input.value.trim();
-            // The field is pre-filled with the masked key. HF/OpenRouter/Ollama
-            // have no strict key pattern to reject a mask, so a partial edit
-            // would otherwise commit the mask as the real credential.
-            if (value && this.secureConfig.isMaskedValue(value)) {
-                return;
-            }
-            await this.updateSetting(opts.key, value);
-            // Update dot
-            const nowHasKey = Boolean(value);
-            dot.className = `${CSS_PREFIX}-api-dot ${nowHasKey ? 'has-key' : 'no-key'}`;
-        });
+        input.addEventListener(
+            'change',
+            asyncListener(async () => {
+                const value = input.value.trim();
+                // The field is pre-filled with the masked key. HF/OpenRouter/Ollama
+                // have no strict key pattern to reject a mask, so a partial edit
+                // would otherwise commit the mask as the real credential.
+                if (value && this.secureConfig.isMaskedValue(value)) {
+                    return;
+                }
+                await this.updateSetting(opts.key, value);
+                // Update dot
+                const nowHasKey = Boolean(value);
+                dot.className = `${CSS_PREFIX}-api-dot ${nowHasKey ? 'has-key' : 'no-key'}`;
+            }, 'Settings'),
+        );
 
         // Actions
         const actions = card.createDiv({ cls: `${CSS_PREFIX}-api-actions` });
@@ -323,33 +332,36 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         // Test
         const testBtn = actions.createEl('button', { cls: `${CSS_PREFIX}-api-action`, text: '✓' });
         testBtn.title = 'Test';
-        testBtn.addEventListener('click', async () => {
-            const key = this.secureConfig.getApiKey(opts.key);
-            if (!key && opts.key !== 'ollamaApiKey') {
-                this.showToast(`No ${opts.name} key`, 'info');
-                return;
-            }
-            testBtn.disabled = true;
-            testBtn.textContent = '…';
-            try {
-                await opts.validate(key);
-                testBtn.textContent = '✓';
-                testBtn.classList.add('is-valid');
-                dot.className = `${CSS_PREFIX}-api-dot has-key`;
-                this.showToast(`${opts.name} valid`, 'success');
-            } catch (error) {
-                // `validate` throws `HTTP <status>` or a network error — the key is never in the message.
-                logger.warn('API key test failed', 'Settings', { provider: opts.name, error: errorMessage(error) });
-                testBtn.textContent = '✗';
-                testBtn.classList.add('is-error');
-                this.showToast(`${opts.name} failed`, 'error');
-            }
-            setTimeout(() => {
-                testBtn.textContent = '✓';
-                testBtn.classList.remove('is-valid', 'is-error');
-                testBtn.disabled = false;
-            }, 2500);
-        });
+        testBtn.addEventListener(
+            'click',
+            asyncListener(async () => {
+                const key = this.secureConfig.getApiKey(opts.key);
+                if (!key && opts.key !== 'ollamaApiKey') {
+                    this.showToast(`No ${opts.name} key`, 'info');
+                    return;
+                }
+                testBtn.disabled = true;
+                testBtn.textContent = '…';
+                try {
+                    await opts.validate(key);
+                    testBtn.textContent = '✓';
+                    testBtn.classList.add('is-valid');
+                    dot.className = `${CSS_PREFIX}-api-dot has-key`;
+                    this.showToast(`${opts.name} valid`, 'success');
+                } catch (error) {
+                    // `validate` throws `HTTP <status>` or a network error — the key is never in the message.
+                    logger.warn('API key test failed', 'Settings', { provider: opts.name, error: errorMessage(error) });
+                    testBtn.textContent = '✗';
+                    testBtn.classList.add('is-error');
+                    this.showToast(`${opts.name} failed`, 'error');
+                }
+                window.setTimeout(() => {
+                    testBtn.textContent = '✓';
+                    testBtn.classList.remove('is-valid', 'is-error');
+                    testBtn.disabled = false;
+                }, 2500);
+            }, 'Settings'),
+        );
     }
 
     // ── AI Configuration ─────────────────────────────────────────────────
@@ -636,16 +648,25 @@ export class YouTubeSettingsTab extends PluginSettingTab {
 
         const actionsDiv = content.createDiv({ cls: `${CSS_PREFIX}-compact-actions` });
         const clearBtn = actionsDiv.createEl('button', { text: '🗑️ Clear Keys', cls: 'mod-warning' });
-        clearBtn.addEventListener('click', async () => {
-            if (!confirm('Clear all API keys?')) return;
-            // `secureConfig` wraps a *copy* of plugin settings, so clearing it
-            // only mutates that copy — the change must be handed back through
-            // onSettingsChange or data.json keeps every key until restart.
-            this.secureConfig.clearAllApiKeys();
-            await this.options.onSettingsChange(this.settings);
-            this.showToast('Keys cleared', 'info');
-            this.display();
-        });
+        clearBtn.addEventListener(
+            'click',
+            asyncListener(async () => {
+                const { ConfirmationModal } = await import('./components/common/confirmation-modal');
+                const confirmed = await new ConfirmationModal(this.app, {
+                    title: 'Clear API keys',
+                    message: 'Remove every saved API key? This cannot be undone.',
+                    isDangerous: true,
+                }).openAndWait();
+                if (!confirmed) return;
+                // `secureConfig` wraps a *copy* of plugin settings, so clearing it
+                // only mutates that copy — the change must be handed back through
+                // onSettingsChange or data.json keeps every key until restart.
+                this.secureConfig.clearAllApiKeys();
+                await this.options.onSettingsChange(this.settings);
+                this.showToast('Keys cleared', 'info');
+                this.display();
+            }, 'Settings'),
+        );
     }
 
     /**
@@ -721,10 +742,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         return Boolean((hasKey || hasEnv) && ValidationUtils.isValidPath(this.settings.outputPath));
     }
 
-    private async updateSetting(
-        key: keyof YouTubePluginSettings,
-        value: string | boolean | number | 'fast' | 'balanced' | 'quality',
-    ): Promise<void> {
+    private async updateSetting(key: keyof YouTubePluginSettings, value: string | boolean | number): Promise<void> {
         if (this.isApiKeyField(key) && typeof value === 'string') {
             if (value) {
                 try {
@@ -844,7 +862,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
 
         const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
+        const a = createEl('a');
         a.href = url;
         a.download = `youtube-to-note-settings-${new Date().toISOString().split('T')[0]}.json`;
         a.click();
@@ -853,43 +871,46 @@ export class YouTubeSettingsTab extends PluginSettingTab {
     }
 
     private importSettings(): void {
-        const input = document.createElement('input');
+        const input = createEl('input');
         input.type = 'file';
         input.accept = 'application/json';
-        input.addEventListener('change', async e => {
-            const file = (e.target as HTMLInputElement).files?.[0];
-            if (!file) return;
-            try {
-                const imported = JSON.parse(await file.text()) as unknown;
-                const merged =
-                    imported && typeof imported === 'object'
-                        ? this.mergeImportedSettings(imported as Record<string, unknown>)
-                        : this.settings;
-                // Validate what will actually be stored, not the raw file: an
-                // export without keys must still import into a vault that has them.
-                const validation = ValidationUtils.validateSettings(merged as unknown as Record<string, unknown>);
-                if (!validation.isValid) {
-                    this.showToast(`Invalid file: ${validation.errors[0] ?? 'unexpected content'}`, 'error');
-                    return;
+        input.addEventListener(
+            'change',
+            asyncListener(async e => {
+                const file = (e.target as HTMLInputElement).files?.[0];
+                if (!file) return;
+                try {
+                    const imported = JSON.parse(await file.text()) as unknown;
+                    const merged =
+                        imported && typeof imported === 'object'
+                            ? this.mergeImportedSettings(imported as Record<string, unknown>)
+                            : this.settings;
+                    // Validate what will actually be stored, not the raw file: an
+                    // export without keys must still import into a vault that has them.
+                    const validation = ValidationUtils.validateSettings(merged as unknown as Record<string, unknown>);
+                    if (!validation.isValid) {
+                        this.showToast(`Invalid file: ${validation.errors[0] ?? 'unexpected content'}`, 'error');
+                        return;
+                    }
+                    const { ConfirmationModal } = await import('./components/common/confirmation-modal');
+                    if (
+                        await new ConfirmationModal(this.app, {
+                            title: 'Import',
+                            message:
+                                'Overwrite current settings? Your API keys are kept unless the file provides new ones.',
+                        }).openAndWait()
+                    ) {
+                        await this.options.onSettingsChange(merged);
+                        this.settings = { ...merged };
+                        this.display();
+                        this.showToast('Imported', 'success');
+                    }
+                } catch (error) {
+                    logger.warn('Settings import failed', 'Settings', { error: errorMessage(error) });
+                    this.showToast('Import failed', 'error');
                 }
-                const { ConfirmationModal } = await import('./components/common/confirmation-modal');
-                if (
-                    await new ConfirmationModal(this.app, {
-                        title: 'Import',
-                        message:
-                            'Overwrite current settings? Your API keys are kept unless the file provides new ones.',
-                    }).openAndWait()
-                ) {
-                    await this.options.onSettingsChange(merged);
-                    this.settings = { ...merged };
-                    this.display();
-                    this.showToast('Imported', 'success');
-                }
-            } catch (error) {
-                logger.warn('Settings import failed', 'Settings', { error: errorMessage(error) });
-                this.showToast('Import failed', 'error');
-            }
-        });
+            }, 'Settings'),
+        );
         input.click();
     }
 
@@ -952,7 +973,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
         const toast = document.body.createDiv({ cls: `${CSS_PREFIX}-toast ${type}` });
         toast.createSpan({ text: type === 'success' ? '✅' : type === 'error' ? '❌' : 'ℹ️' });
         toast.createSpan({ text: message });
-        setTimeout(() => {
+        window.setTimeout(() => {
             toast.remove();
         }, 2500);
     }
@@ -961,7 +982,10 @@ export class YouTubeSettingsTab extends PluginSettingTab {
     private loadSectionStates(): void {
         try {
             const stored = localStorage.getItem(this.SECTION_STATES_KEY);
-            if (stored) Object.entries(JSON.parse(stored)).forEach(([k, v]) => this.sectionStates.set(k, Boolean(v)));
+            if (stored)
+                Object.entries(JSON.parse(stored) as Record<string, unknown>).forEach(([k, v]) =>
+                    this.sectionStates.set(k, Boolean(v)),
+                );
         } catch (error) {
             logger.debug('Could not read section states — using defaults', 'Settings', { error: errorMessage(error) });
         }

@@ -1,11 +1,41 @@
-import { spawn } from 'child_process';
-import { readdir, readFile, unlink } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import { Platform } from 'obsidian';
 import { logger } from './logger';
 import { RequestAbortedError } from './youtube-page';
 import type { TranscriptOutcome, TranscriptResult, TranscriptSegment } from '../types';
+
+/** The Node built-ins this service needs. */
+interface NodeApis {
+    spawn: typeof import('child_process').spawn;
+    readdir: typeof import('fs/promises').readdir;
+    readFile: typeof import('fs/promises').readFile;
+    unlink: typeof import('fs/promises').unlink;
+    tmpdir: typeof import('os').tmpdir;
+    join: typeof import('path').join;
+}
+
+let nodeApis: Promise<NodeApis> | undefined;
+
+/**
+ * Load the Node built-ins on first use, and only on desktop. Obsidian mobile
+ * has no Node: a top-level import would stop the whole plugin from loading
+ * there, while this way only the (desktop-only) yt-dlp fallback needs them.
+ */
+function loadNodeApis(): Promise<NodeApis> {
+    if (!Platform.isDesktopApp) {
+        return Promise.reject(new Error('yt-dlp needs the Obsidian desktop app'));
+    }
+    nodeApis ??= Promise.all([import('child_process'), import('fs/promises'), import('os'), import('path')]).then(
+        ([childProcess, fs, os, path]) => ({
+            spawn: childProcess.spawn,
+            readdir: fs.readdir,
+            readFile: fs.readFile,
+            unlink: fs.unlink,
+            tmpdir: os.tmpdir,
+            join: (...parts: string[]) => path.join(...parts),
+        }),
+    );
+    return nodeApis;
+}
 
 /**
  * Last-resort transcript source: shell out to a locally installed `yt-dlp`.
@@ -70,6 +100,7 @@ export class YtDlpTranscriptService {
 
         // `??` would keep an empty string — only a non-blank language counts.
         const lang = language && language.trim().length > 0 ? language : 'en';
+        const { join, tmpdir } = await loadNodeApis();
         const prefix = join(tmpdir(), `ytdlp-${videoId}`);
         // The watch URL is yt-dlp's positional operand. The id is
         // pattern-gated above, so this is safe as a single argv entry.
@@ -198,11 +229,15 @@ export class YtDlpTranscriptService {
      * exit code and the tail of stderr, so a failure can say WHY (throttle,
      * bot wall, usage error) instead of just "it failed".
      */
-    private run(
+    private async run(
         binary: string,
         args: string[],
         signal?: AbortSignal,
     ): Promise<{ exitCode: number; stderrTail: string }> {
+        const { spawn } = await loadNodeApis();
+        // Loading is async: a cancel that landed meanwhile has already fired its
+        // event, so the listener below would never hear it — check before spawning.
+        if (signal?.aborted) throw new RequestAbortedError();
         return new Promise((resolve, reject) => {
             const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'] });
             const stderrChunks: Buffer[] = [];
@@ -241,6 +276,7 @@ export class YtDlpTranscriptService {
 
     /** Find, parse, and clean up the subtitle files the run produced. */
     private async readSubtitles(videoId: string, lang: string): Promise<TranscriptResult | null> {
+        const { join, readdir, readFile, tmpdir, unlink } = await loadNodeApis();
         const dir = tmpdir();
         // readdir yields bare filenames — match on the name, not the path.
         const filePrefix = `ytdlp-${videoId}.`;

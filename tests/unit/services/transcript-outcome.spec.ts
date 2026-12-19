@@ -282,7 +282,7 @@ describe('TranscriptDiskCache', () => {
     }
 
     function serviceWith(adapter: ReturnType<typeof fakeAdapter>, persist: boolean) {
-        const app = { vault: { adapter } } as unknown as App;
+        const app = { vault: { adapter, configDir: '.obsidian' } } as unknown as App;
         const diskCache = new TranscriptDiskCache(app);
         return {
             adapter,

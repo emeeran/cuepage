@@ -282,7 +282,7 @@ export function hasTextSelection(doc: Document = document): boolean {
     // Chromium — check the active element too, or Ctrl+C in the instructions
     // box would copy the note path instead of the user's text.
     const active = doc.activeElement;
-    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+    if (active?.instanceOf(HTMLInputElement) || active?.instanceOf(HTMLTextAreaElement)) {
         return active.selectionStart !== active.selectionEnd;
     }
     const selection = doc.getSelection?.()?.toString() ?? '';

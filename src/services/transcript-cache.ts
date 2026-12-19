@@ -27,8 +27,8 @@ export const TRANSCRIPT_CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 /** Upper bound on cached transcripts; the oldest entries are pruned after a write. */
 export const TRANSCRIPT_CACHE_MAX_FILES = 200;
 
-/** Fallback plugin folder, relative to the vault root, when manifest.dir is not supplied. */
-const DEFAULT_PLUGIN_DIR = '.obsidian/plugins/youtube-to-note';
+/** Fallback plugin folder under the vault's config folder, when manifest.dir is not supplied. */
+const DEFAULT_PLUGIN_SUBDIR = 'plugins/youtube-to-note';
 
 /** Cache subfolder inside the plugin directory. */
 const CACHE_SUBDIR = 'cache/transcripts';
@@ -310,7 +310,8 @@ export class TranscriptDiskCache {
     }
 
     private pluginPath(): string {
-        const raw = this.pluginDir ?? DEFAULT_PLUGIN_DIR;
+        // The config folder is `.obsidian` by default but user-configurable.
+        const raw = this.pluginDir ?? `${this.app.vault.configDir}/${DEFAULT_PLUGIN_SUBDIR}`;
         // Sanitize each path segment so a stray "../" in a configured id can
         // never escape the plugin folder.
         return raw

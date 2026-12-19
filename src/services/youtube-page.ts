@@ -157,14 +157,39 @@ function extractJsonObject(html: string, start: number): unknown {
 }
 
 /**
+ * The parts of a player response this module reads. It is remote JSON, so every
+ * leaf is `unknown` and checked at runtime before use.
+ */
+export interface PlayerResponse {
+    captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: unknown } };
+    videoDetails?: { shortDescription?: unknown; lengthSeconds?: unknown; title?: unknown; author?: unknown };
+    microformat?: { playerMicroformatRenderer?: { publishDate?: unknown } };
+    playabilityStatus?: unknown;
+}
+
+/** A raw caption-track entry, before validation. */
+interface RawCaptionTrack {
+    baseUrl?: unknown;
+    languageCode?: unknown;
+    name?: { simpleText?: unknown };
+    kind?: unknown;
+}
+
+/** `value` as the shape `T` when it is an object at all; its leaves are still checked by the reader. */
+const asObject = <T extends object>(value: unknown): T | undefined =>
+    value !== null && typeof value === 'object' ? (value as T) : undefined;
+const asPlayerResponse = (value: unknown): PlayerResponse | undefined => asObject<PlayerResponse>(value);
+
+const optionalString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+
+/**
  * Extract and parse the `ytInitialPlayerResponse` object from watch-page HTML.
  * Uses brace balancing that respects string literals and comments, so braces
  * inside strings or comments do not prematurely terminate the object. If the
  * first `ytInitialPlayerResponse =` occurrence yields no valid JSON, later
  * occurrences are tried before giving up.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function parsePlayerResponse(html: string): any | null {
+export function parsePlayerResponse(html: string): PlayerResponse | null {
     let from = 0;
     for (;;) {
         const markerIdx = html.indexOf(PLAYER_RESPONSE_MARKER, from);
@@ -174,7 +199,8 @@ export function parsePlayerResponse(html: string): any | null {
         if (start === -1) return null;
 
         const parsed = extractJsonObject(html, start);
-        if (parsed !== null && typeof parsed === 'object') return parsed;
+        const response = asPlayerResponse(parsed);
+        if (response) return response;
 
         // This occurrence was malformed — keep scanning subsequent ones.
         from = start + 1;
@@ -192,33 +218,33 @@ export function decodeEntities(text: string): string {
         .replace(/&lt;/g, '<')
         .replace(/&gt;/g, '>')
         .replace(/&nbsp;/g, ' ')
-        .replace(/\\u([0-9a-fA-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)))
+        .replace(/\\u([0-9a-fA-F]{4})/g, (_, code: string) => String.fromCharCode(parseInt(code, 16)))
         .replace(/\\n/g, '\n')
         .replace(/\\"/g, '"');
 }
 
 /** Extract caption tracks from a parsed player response. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function extractCaptionTracks(playerResponse: any): CaptionTrack[] {
-    const tracks = playerResponse?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+export function extractCaptionTracks(playerResponse: unknown): CaptionTrack[] {
+    const tracks = asPlayerResponse(playerResponse)?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
     if (!Array.isArray(tracks)) return [];
-    return tracks.map(
-        (track: { baseUrl?: string; languageCode?: string; name?: { simpleText?: string }; kind?: string }) => ({
-            baseUrl: typeof track.baseUrl === 'string' ? track.baseUrl : '',
-            languageCode: typeof track.languageCode === 'string' ? track.languageCode : '',
-            name: track.name?.simpleText,
-            kind: track.kind,
-        }),
-    );
+    return (tracks as unknown[]).map(raw => {
+        const track = asObject<RawCaptionTrack>(raw) ?? {};
+        return {
+            baseUrl: optionalString(track.baseUrl) ?? '',
+            languageCode: optionalString(track.languageCode) ?? '',
+            name: optionalString(track.name?.simpleText),
+            kind: optionalString(track.kind),
+        };
+    });
 }
 
 /** Extract supplementary metadata (description, duration, publish date) from a player response. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function extractVideoDetails(playerResponse: any): VideoPageDetails {
+export function extractVideoDetails(playerResponse: unknown): VideoPageDetails {
     const details: VideoPageDetails = {};
 
-    const videoDetails = playerResponse?.videoDetails;
-    const microformat = playerResponse?.microformat?.playerMicroformatRenderer;
+    const response = asPlayerResponse(playerResponse);
+    const videoDetails = response?.videoDetails;
+    const microformat = response?.microformat?.playerMicroformatRenderer;
 
     if (typeof videoDetails?.shortDescription === 'string') {
         details.description = decodeEntities(videoDetails.shortDescription);

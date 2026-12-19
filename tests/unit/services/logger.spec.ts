@@ -37,7 +37,7 @@ describe('Logger payload serialization', () => {
         const data: Record<string, unknown> = {};
         data['self'] = data;
 
-        const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+        const logSpy = jest.spyOn(console, 'debug').mockImplementation(() => undefined);
         logger.info('placeholder-probe line', 'Ctx', data);
 
         const own = formattedLines(logSpy).find(line => line.includes('placeholder-probe line'));
@@ -46,7 +46,7 @@ describe('Logger payload serialization', () => {
     });
 
     it('still serializes plain payloads normally', () => {
-        const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+        const logSpy = jest.spyOn(console, 'debug').mockImplementation(() => undefined);
 
         logger.info('plain-probe line', 'Ctx', { filePath: 'a.md' });
 
@@ -62,6 +62,6 @@ describe('Logger payload serialization', () => {
 
         logger.debug('level-gated line');
 
-        expect(formattedLines(logSpy as never)).toHaveLength(0);
+        expect(formattedLines(logSpy as never).filter(line => line.includes('level-gated line'))).toHaveLength(0);
     });
 });

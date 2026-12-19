@@ -100,14 +100,19 @@ describe('YouTubeSettingsTab (smoke)', () => {
     it('persists cleared keys when Clear Keys is confirmed', async () => {
         const tab = makeTab({ huggingFaceApiKey: 'hf_realcredential12345', groqApiKey: 'gsk_realkey' });
         tab.display();
-        jest.spyOn(window, 'confirm').mockReturnValue(true);
 
         const clearButton = [...tab.containerEl.querySelectorAll<HTMLButtonElement>('button')].find(button =>
             (button.textContent ?? '').includes('Clear Keys'),
         )!;
         clearButton.click();
-        await Promise.resolve();
-        await Promise.resolve();
+        // Confirm in the dialog (opened after a dynamic import, so give it a few turns).
+        let confirmButton: HTMLButtonElement | null = null;
+        for (let turn = 0; turn < 20 && !confirmButton; turn++) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            confirmButton = document.querySelector<HTMLButtonElement>('button[aria-label^="Confirm:"]');
+        }
+        confirmButton?.click();
+        for (let turn = 0; turn < 5; turn++) await new Promise(resolve => setTimeout(resolve, 0));
 
         expect(onSettingsChange).toHaveBeenCalled();
         const persisted = onSettingsChange.mock.calls[0]?.[0] as Record<string, string>;

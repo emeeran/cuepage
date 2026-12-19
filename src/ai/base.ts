@@ -112,7 +112,7 @@ export abstract class BaseAIProvider implements AIProvider {
      */
     protected async safeJsonParse(response: Response): Promise<JsonObject | null> {
         try {
-            return await response.json();
+            return (await response.json()) as JsonObject;
         } catch {
             return null;
         }
@@ -236,7 +236,7 @@ export abstract class BaseAIProvider implements AIProvider {
      * Create request body. `options` carries this request's generation params —
      * implementations must not store them on the instance.
      */
-    protected abstract createRequestBody(prompt: string, options?: AIRequestOptions): JsonObject;
+    protected abstract createRequestBody(prompt: string, options?: AIRequestOptions): object;
 
     /**
      * Throw when no API key is configured. The copy is the caller's so each

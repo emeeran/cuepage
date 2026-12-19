@@ -1,5 +1,6 @@
 import { API_ENDPOINTS, AI_MODELS, PROVIDER_MODEL_OPTIONS } from '../constants/index';
 import { BaseAIProvider } from './base';
+import { logger } from '../services/logger';
 import { MESSAGES } from '../constants/index';
 import type { AIRequestOptions, VideoTranscription } from '../types';
 import type { GeminiRequestBody, GeminiResponse } from '../types/api-responses';
@@ -91,10 +92,9 @@ export class GeminiProvider extends BaseAIProvider {
                 // failing the provider. Caller cancellation stays untouched.
                 const timedOut = error instanceof Error && REQUEST_TIMEOUT_MESSAGE.test(error.message);
                 if (!mediaAttached || options?.signal?.aborted === true || !timedOut) throw error;
-                // eslint-disable-next-line no-console -- providers have no injected logger
-                console.warn(
-                    `[YouTube-to-Note] Gemini video ingestion timed out for ${this.model} — ` +
-                        'retrying with the transcript text only.',
+                logger.warn(
+                    `Gemini video ingestion timed out for ${this.model} — retrying with the transcript text only.`,
+                    'Gemini',
                 );
                 body = this.baseRequestBody(prompt, options);
                 response = await this.fetchGeneration(endpoint, this.generationRequest(body), options);
@@ -119,10 +119,10 @@ export class GeminiProvider extends BaseAIProvider {
                 if (options?.signal?.aborted) {
                     throw new Error('Request cancelled.');
                 }
-                // eslint-disable-next-line no-console -- providers have no injected logger
-                console.warn(
-                    `[YouTube-to-Note] Gemini rejected the video attachment (input token limit) for ${this.model} — ` +
+                logger.warn(
+                    `Gemini rejected the video attachment (input token limit) for ${this.model} — ` +
                         'retrying with the transcript text only.',
+                    'Gemini',
                 );
                 body = this.baseRequestBody(prompt, options);
                 response = await this.fetchGeneration(endpoint, this.generationRequest(body), options);
@@ -161,7 +161,7 @@ export class GeminiProvider extends BaseAIProvider {
             if (error instanceof Error) {
                 throw error;
             }
-            throw new Error(`Gemini processing failed: ${error}`, { cause: error });
+            throw new Error(`Gemini processing failed: ${String(error)}`, { cause: error });
         }
     }
 
@@ -199,7 +199,7 @@ export class GeminiProvider extends BaseAIProvider {
         };
     }
 
-    protected createRequestBody(prompt: string, options?: AIRequestOptions): any {
+    protected createRequestBody(prompt: string, options?: AIRequestOptions): GeminiRequestBody {
         // Detect YouTube prompts by scanning for common markers instead of brittle literals
         const normalizedPrompt = prompt.toLowerCase();
         const isVideoAnalysis =

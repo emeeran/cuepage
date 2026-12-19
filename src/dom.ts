@@ -1,4 +1,5 @@
 import { MODAL_CSS_CLASSES } from './constants/index';
+import { errorMessage, logger } from './services/logger';
 
 /**
  * DOM manipulation utilities to eliminate code duplication
@@ -57,4 +58,19 @@ export class DOMUtils {
     static createModalMessage(parent: HTMLElement, text: string): HTMLParagraphElement {
         return parent.createEl('p', { text, cls: MODAL_CSS_CLASSES.message });
     }
+}
+
+/**
+ * Wrap an async event handler for `addEventListener`, which ignores the promise a
+ * handler returns: a rejection is logged here instead of going unhandled.
+ */
+export function asyncListener<E extends Event>(
+    handler: (event: E) => Promise<unknown>,
+    context: string,
+): (event: E) => void {
+    return event => {
+        handler(event).catch((error: unknown) => {
+            logger.error('Unhandled error in an event handler', context, { error: errorMessage(error) });
+        });
+    };
 }

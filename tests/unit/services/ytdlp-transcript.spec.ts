@@ -19,7 +19,7 @@ jest.mock('fs/promises', () => ({
 jest.mock(
     'obsidian',
     () => ({
-        Platform: { isMobileApp: false },
+        Platform: { isMobileApp: false, isDesktopApp: true },
         requestUrl: jest.fn(),
     }),
     { virtual: true },
@@ -266,9 +266,21 @@ describe('YtDlpTranscriptService', () => {
         const controller = new AbortController();
 
         const pending = makeService().fetchTranscriptOutcome('dQw4w9WgXcQ', 'en', controller.signal);
+        // Abort once the download child is actually running.
+        while (spawnMock.mock.calls.length < 2) await new Promise(resolve => setTimeout(resolve, 0));
         controller.abort();
 
         await expect(pending).rejects.toThrow(RequestAbortedError);
         expect(kills).toBeGreaterThan(0);
+    });
+
+    it('rejects without spawning when the caller aborts before yt-dlp starts', async () => {
+        const controller = new AbortController();
+
+        const pending = makeService().fetchTranscriptOutcome('dQw4w9WgXcQ', 'en', controller.signal);
+        controller.abort();
+
+        await expect(pending).rejects.toThrow(RequestAbortedError);
+        expect(spawnMock).not.toHaveBeenCalled();
     });
 });
