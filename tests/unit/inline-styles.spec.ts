@@ -53,6 +53,11 @@ describe('styles.css carries every hook the code relies on', () => {
     it.each([
         '.ytc-controls-cell',
         '.ytc-instructions-toggle',
+        '.ytc-modal-light',
+        '.ytc-modal-grey',
+        '.ytc-modal-dark',
+        '.ytc-modal-dark-teal',
+        '.ytc-themed-modal .ytc-theme-select',
         '.ytc-user-instructions-wrapper.is-visible',
         '.ytc-process-btn:not(.is-visible)',
         '.ytc-status-row',

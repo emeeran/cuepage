@@ -10,7 +10,8 @@
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import {
     obsidianTheme,
-    themeToggleLabel,
+    isThemeChoice,
+    resolveTheme,
     buildFailureRetry,
     EMPTY_PARSED_URLS,
     extractYouTubeUrls,
@@ -327,9 +328,19 @@ describe('obsidianTheme', () => {
     });
 });
 
-describe('themeToggleLabel', () => {
-    it('offers the opposite theme, icon and label agreeing', () => {
-        expect(themeToggleLabel('light')).toEqual({ icon: '🌙', label: 'Switch to dark theme' });
-        expect(themeToggleLabel('dark')).toEqual({ icon: '☀️', label: 'Switch to light theme' });
+describe('resolveTheme / isThemeChoice', () => {
+    it("maps Auto to Obsidian's theme and keeps an explicit pick", () => {
+        const dark = document.createElement('body');
+        dark.classList.add('theme-dark');
+        expect(resolveTheme('auto', dark)).toBe('dark');
+        expect(resolveTheme('auto', document.createElement('body'))).toBe('light');
+        expect(resolveTheme('dark-teal', dark)).toBe('dark-teal');
+        expect(resolveTheme('grey', dark)).toBe('grey');
+    });
+
+    it('accepts only the menu choices', () => {
+        expect(['auto', 'light', 'grey', 'dark', 'dark-teal'].every(isThemeChoice)).toBe(true);
+        expect(isThemeChoice('neon')).toBe(false);
+        expect(isThemeChoice(undefined)).toBe(false);
     });
 });

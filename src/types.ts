@@ -43,6 +43,12 @@ export interface YouTubePluginSettings {
     defaultTemperature: number;
 }
 
+/** Colour themes of the main modal. */
+export type ModalTheme = 'light' | 'grey' | 'dark' | 'dark-teal';
+
+/** What the user picked in the modal's Theme menu: a theme, or follow Obsidian. */
+export type ModalThemeChoice = ModalTheme | 'auto';
+
 /** Performance mode options */
 export type PerformanceMode = 'fast' | 'balanced' | 'quality';
 

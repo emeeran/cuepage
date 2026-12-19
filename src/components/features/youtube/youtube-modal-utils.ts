@@ -5,7 +5,16 @@
  * rendering and event wiring (and so these bits are trivially unit-testable).
  */
 
-import { BatchItemResult, OutputFormat, ProcessStage, ProcessingResult, ProgressUpdate } from '../../../types';
+import {
+    BatchItemResult,
+    ModalTheme,
+    ModalThemeChoice,
+    OutputFormat,
+    ProcessStage,
+    ProcessingResult,
+    ProgressUpdate,
+} from '../../../types';
+export type { ModalTheme, ModalThemeChoice };
 import { ValidationUtils } from '../../../validation';
 
 // ── Progress checklist ───────────────────────────────────────────────────────
@@ -236,8 +245,6 @@ export function formatRetryLabel(failedCount: number): string {
 
 // ── Theme ────────────────────────────────────────────────────────────────────
 
-export type ModalTheme = 'light' | 'dark';
-
 /** The theme Obsidian is showing: it marks `<body>` with `theme-dark` / `theme-light`. */
 export function obsidianTheme(
     body: HTMLElement | null = typeof document === 'undefined' ? null : document.body,
@@ -245,11 +252,26 @@ export function obsidianTheme(
     return body?.classList.contains('theme-dark') ? 'dark' : 'light';
 }
 
-/** Theme-toggle button content: it shows the theme a click switches TO. */
-export function themeToggleLabel(current: ModalTheme): { icon: string; label: string } {
-    return current === 'dark'
-        ? { icon: '☀️', label: 'Switch to light theme' }
-        : { icon: '🌙', label: 'Switch to dark theme' };
+/** The Theme menu, in display order. Grey and Dark teal are the low-glare options. */
+export const THEME_CHOICES: ReadonlyArray<{ value: ModalThemeChoice; label: string }> = [
+    { value: 'auto', label: 'Auto' },
+    { value: 'light', label: 'Light' },
+    { value: 'grey', label: 'Grey' },
+    { value: 'dark', label: 'Dark' },
+    { value: 'dark-teal', label: 'Dark teal' },
+];
+
+/** Every theme the modal can wear, for clearing the previous one's class. */
+export const MODAL_THEMES: readonly ModalTheme[] = ['light', 'grey', 'dark', 'dark-teal'];
+
+/** A stored value is only trusted when it is one of the menu's choices. */
+export function isThemeChoice(value: unknown): value is ModalThemeChoice {
+    return THEME_CHOICES.some(choice => choice.value === value);
+}
+
+/** The theme to show for a menu choice: 'auto' follows Obsidian's light/dark. */
+export function resolveTheme(choice: ModalThemeChoice, body?: HTMLElement | null): ModalTheme {
+    return choice === 'auto' ? obsidianTheme(body) : choice;
 }
 
 // ── Keyboard + timing helpers ────────────────────────────────────────────────

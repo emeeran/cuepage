@@ -68,10 +68,21 @@ function processButton(h: Harness): HTMLButtonElement {
     return button;
 }
 
-function themeButton(h: Harness): HTMLButtonElement {
-    const button = h.el.querySelector<HTMLButtonElement>('.ytc-theme-toggle');
-    if (!button) throw new Error('Theme toggle not rendered');
-    return button;
+function themeSelect(h: Harness): HTMLSelectElement {
+    const select = h.el.querySelector<HTMLSelectElement>('.ytc-theme-select');
+    if (!select) throw new Error('Theme menu not rendered');
+    return select;
+}
+
+function pickTheme(h: Harness, value: string): void {
+    const select = themeSelect(h);
+    select.value = value;
+    select.dispatchEvent(new Event('change'));
+}
+
+/** The one `ytc-modal-<theme>` class the modal wears. */
+function themeOf(h: Harness): string[] {
+    return [...h.modal.modalEl.classList].filter(c => /^ytc-modal-(light|grey|dark|dark-teal)$/.test(c));
 }
 
 beforeEach(() => {
@@ -119,47 +130,75 @@ describe('YouTubeUrlModal — opening', () => {
 });
 
 describe('YouTubeUrlModal — theme', () => {
-    it("opens in Obsidian's dark theme", () => {
+    it("opens on Auto in Obsidian's dark theme", () => {
         document.body.classList.add('theme-dark');
         const h = openModal();
-        expect(h.modal.modalEl.classList.contains('ytc-modal-dark')).toBe(true);
-        expect(h.modal.modalEl.classList.contains('ytc-modal-light')).toBe(false);
-        expect(themeButton(h).textContent).toBe('☀️');
-        expect(themeButton(h).getAttribute('aria-label')).toBe('Switch to light theme');
+        expect(themeOf(h)).toEqual(['ytc-modal-dark']);
+        expect(themeSelect(h).value).toBe('auto');
     });
 
-    it("opens in Obsidian's light theme", () => {
+    it("opens on Auto in Obsidian's light theme", () => {
         document.body.classList.add('theme-light');
         const h = openModal();
-        expect(h.modal.modalEl.classList.contains('ytc-modal-light')).toBe(true);
-        expect(themeButton(h).textContent).toBe('🌙');
+        expect(themeOf(h)).toEqual(['ytc-modal-light']);
     });
 
-    it('follows an Obsidian theme switch while open', () => {
+    it('offers Auto, Light, Grey, Dark and Dark teal', () => {
+        const h = openModal();
+        const options = [...themeSelect(h).options].map(o => [o.value, o.textContent]);
+        expect(options).toEqual([
+            ['auto', 'Auto'],
+            ['light', 'Light'],
+            ['grey', 'Grey'],
+            ['dark', 'Dark'],
+            ['dark-teal', 'Dark teal'],
+        ]);
+    });
+
+    it.each(['grey', 'dark-teal', 'light', 'dark'])('wears exactly one theme class after picking %s', value => {
+        const h = openModal();
+        pickTheme(h, value);
+        expect(themeOf(h)).toEqual([`ytc-modal-${value}`]);
+    });
+
+    it('follows an Obsidian theme switch while on Auto', () => {
         document.body.classList.add('theme-light');
         const h = openModal();
 
         document.body.classList.replace('theme-light', 'theme-dark');
         h.app.workspace.trigger('css-change');
 
-        expect(h.modal.modalEl.classList.contains('ytc-modal-dark')).toBe(true);
-        expect(themeButton(h).textContent).toBe('☀️');
+        expect(themeOf(h)).toEqual(['ytc-modal-dark']);
     });
 
-    it('stops following Obsidian once the user picks a theme with the toggle', () => {
+    it('keeps a picked theme when Obsidian switches', () => {
         document.body.classList.add('theme-light');
         const h = openModal();
+        pickTheme(h, 'dark-teal');
 
-        themeButton(h).click(); // explicit choice: dark
-        expect(h.modal.modalEl.classList.contains('ytc-modal-dark')).toBe(true);
-
-        // Obsidian goes dark → light again; the user's choice holds.
         document.body.classList.replace('theme-light', 'theme-dark');
         h.app.workspace.trigger('css-change');
-        document.body.classList.replace('theme-dark', 'theme-light');
-        h.app.workspace.trigger('css-change');
 
-        expect(h.modal.modalEl.classList.contains('ytc-modal-dark')).toBe(true);
+        expect(themeOf(h)).toEqual(['ytc-modal-dark-teal']);
+    });
+
+    it('remembers the picked theme the next time the modal opens', () => {
+        const first = openModal();
+        pickTheme(first, 'grey');
+        first.modal.close();
+        opened.pop();
+
+        const second = openModal();
+        expect(themeSelect(second).value).toBe('grey');
+        expect(themeOf(second)).toEqual(['ytc-modal-grey']);
+    });
+
+    it('falls back to Auto when the stored theme is not one it knows', () => {
+        localStorage.setItem('yt-clipper-user-preferences', JSON.stringify({ modalTheme: 'neon' }));
+        document.body.classList.add('theme-dark');
+        const h = openModal();
+        expect(themeSelect(h).value).toBe('auto');
+        expect(themeOf(h)).toEqual(['ytc-modal-dark']);
     });
 
     it('unsubscribes from css-change on close', () => {

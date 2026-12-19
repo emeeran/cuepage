@@ -12,6 +12,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Grey and Dark teal themes for the main window.** A Theme menu in its top corner offers
+  Auto (follows Obsidian, as before), Light, Grey, Dark and Dark teal; a pick is remembered.
+  Grey and Dark teal are the easy-on-the-eyes options — no pure white or black, body text
+  around 12:1 contrast instead of 15–17:1, every pairing still WCAG AA. The menu replaces
+  the ☀️/🌙 toggle. Button text on the accent colour now passes contrast in every theme
+  (Light's teal is a shade deeper; Dark's buttons use dark text).
+
 - **Videos without captions are transcribed from their audio.** When a video has no captions,
   or YouTube blocks or rate-limits the caption download (the "HTTP 429 Too Many Requests"
   that also stops yt-dlp), Gemini now transcribes the video verbatim with `[MM:SS]`
