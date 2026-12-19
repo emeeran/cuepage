@@ -15,6 +15,7 @@ import {
     ProgressUpdate,
 } from '../../../types';
 export type { ModalTheme, ModalThemeChoice };
+import { PROVIDER_MODEL_OPTIONS } from '../../../ai/api';
 import { ValidationUtils } from '../../../validation';
 
 // ── Progress checklist ───────────────────────────────────────────────────────
@@ -340,3 +341,29 @@ export const FORMAT_ORDER: readonly OutputFormat[] = [
     'article',
     'complete-transcription',
 ];
+
+/** The model names to offer for `provider`, and where they came from. */
+export interface ModelList {
+    models: string[];
+    /** ' (live)' for a fetched list, ' (cached)' for the built-in catalog, '' when there is none. */
+    sourceInfo: string;
+}
+
+/**
+ * Choose the model list for a provider: a fetched ("live") list wins, then the
+ * built-in catalog, otherwise nothing. Kept DOM-free so the choice is testable.
+ */
+export function resolveModelList(modelOptionsMap: Record<string, string[]> | undefined, provider: string): ModelList {
+    const live = modelOptionsMap?.[provider];
+    if (live) return { models: live, sourceInfo: ' (live)' };
+
+    const catalog = PROVIDER_MODEL_OPTIONS[provider];
+    if (!catalog) return { models: [], sourceInfo: '' };
+    return { models: catalog.map(m => (typeof m === 'string' ? m : m.name)), sourceInfo: ' (cached)' };
+}
+
+/** Keep the user's model when the list still has it; otherwise fall back to the first entry. */
+export function pickModel(models: string[], selected: string | undefined): string {
+    if (selected && models.includes(selected)) return selected;
+    return models[0] ?? '';
+}
