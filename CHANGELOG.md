@@ -10,6 +10,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-19
+
 ### Changed
 
 - **AI requests go through Obsidian's `requestUrl`** instead of `fetch`, as the plugin guidelines ask.
@@ -536,6 +538,8 @@ A second hardening pass over v2.1.0. IDs refer to the 2026-09-07 audit ledger
   documented as an accepted risk in `AUDIT.md`; `YTC_*` environment variables are available if
   you want them off disk entirely.
 
+[2.3.1]: https://github.com/emeeran/youtube-to-note/compare/2.3.0...2.3.1
+[2.3.0]: https://github.com/emeeran/youtube-to-note/releases/tag/2.3.0
 [2.2.0]: https://github.com/emeeran/youtube-to-note/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/emeeran/youtube-to-note/compare/v1.4.0...v2.1.0
-[Unreleased]: https://github.com/emeeran/youtube-to-note/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/emeeran/youtube-to-note/compare/2.3.1...HEAD
