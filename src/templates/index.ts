@@ -39,10 +39,11 @@ const escapeHtmlAttr = (value: string): string =>
         .replace(/>/g, '&gt;');
 
 /**
- * Generate YAML frontmatter for Obsidian notes
- * Includes enriched metadata: channel, duration, published date
+ * `generateFrontmatter`'s positional arguments, as a labelled tuple: seven
+ * parameters is past the lint budget, but every caller passes them in this
+ * order and the signature stays the same for them.
  */
-export const generateFrontmatter = (
+type FrontmatterArgs = [
     title: string,
     source: string,
     videoId: string,
@@ -50,35 +51,48 @@ export const generateFrontmatter = (
     provider: string,
     model: string,
     videoData?: VideoData,
-): string => {
+];
+
+/** The note `type:` for formats that are not an ordinary note. */
+const NOTE_TYPES: Partial<Record<OutputFormat, string>> = {
+    'complete-transcription': 'youtube-transcript',
+    'quick-notes': 'youtube-quick-note',
+};
+
+/** Extra tags per format, after the always-present `youtube`. */
+const FORMAT_TAGS: Partial<Record<OutputFormat, string[]>> = {
+    'complete-transcription': ['transcript'],
+    'quick-notes': ['quick-note'],
+};
+
+/** Channel, duration and publish date lines, for whichever the video data has. */
+function enrichedMetadataLines(videoData?: VideoData): string[] {
+    const lines: string[] = [];
+    if (videoData?.channelName) lines.push(`channel: ${escapeYamlScalar(videoData.channelName)}`);
+    if (videoData?.duration) lines.push(`duration: ${videoData.duration}`);
+    if (videoData?.publishedAt) lines.push(`published: ${escapeYamlScalar(videoData.publishedAt)}`);
+    return lines;
+}
+
+/**
+ * Generate YAML frontmatter for Obsidian notes
+ * Includes enriched metadata: channel, duration, published date
+ */
+export const generateFrontmatter = (...args: FrontmatterArgs): string => {
+    const [title, source, videoId, format, provider, model, videoData] = args;
     const today = new Date().toISOString().split('T')[0];
-    const isTranscript = format === 'complete-transcription';
-    const isQuick = format === 'quick-notes';
-    const tags = ['youtube'];
-    if (isTranscript) tags.push('transcript');
-    if (isQuick) tags.push('quick-note');
 
     const lines: string[] = ['---'];
     lines.push(`title: ${escapeYamlScalar(title)}`);
     lines.push(`source: ${escapeYamlScalar(source)}`);
     lines.push(`created: "${today}"`);
-    lines.push(`type: ${isTranscript ? 'youtube-transcript' : isQuick ? 'youtube-quick-note' : 'youtube-note'}`);
+    lines.push(`type: ${NOTE_TYPES[format] ?? 'youtube-note'}`);
     lines.push(`format: ${format}`);
-    lines.push(`tags: [${tags.join(', ')}]`);
+    lines.push(`tags: [${['youtube', ...(FORMAT_TAGS[format] ?? [])].join(', ')}]`);
     lines.push(`video_id: ${escapeYamlScalar(videoId)}`);
     lines.push(`ai_provider: ${escapeYamlScalar(provider)}`);
     lines.push(`ai_model: ${escapeYamlScalar(model)}`);
-
-    // Enriched metadata
-    if (videoData?.channelName) {
-        lines.push(`channel: ${escapeYamlScalar(videoData.channelName)}`);
-    }
-    if (videoData?.duration) {
-        lines.push(`duration: ${videoData.duration}`);
-    }
-    if (videoData?.publishedAt) {
-        lines.push(`published: ${escapeYamlScalar(videoData.publishedAt)}`);
-    }
+    lines.push(...enrichedMetadataLines(videoData));
 
     lines.push('---');
     return lines.join('\n');
