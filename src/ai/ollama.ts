@@ -1,4 +1,4 @@
-import type { HttpErrorCopy } from './error-utils';
+import { isTimeoutAbort, type HttpErrorCopy } from './error-utils';
 import { AI_MODELS } from '../constants/index';
 import { BaseAIProvider } from './base';
 import { logger } from '../services/logger';
@@ -39,6 +39,11 @@ export function resolveOllamaApiBase(endpoint?: string): string {
     if (!raw) return 'http://localhost:11434/api';
     if (isOllamaCloudEndpoint(raw)) return 'https://ollama.com/api';
     return raw.endsWith('/api') ? raw : `${raw}/api`;
+}
+
+/** True when an error message reads like the server could not be reached at all. */
+function isConnectionMessage(message: string): boolean {
+    return ['fetch', 'network', 'ECONNREFUSED', 'ENOTFOUND'].some(fragment => message.includes(fragment));
 }
 
 export class OllamaProvider extends BaseAIProvider {
@@ -178,31 +183,20 @@ export class OllamaProvider extends BaseAIProvider {
      * timeout keeps the provider-labelled wording `fetchGeneration` produced.
      */
     private asNetworkError(error: unknown, options?: AIRequestOptions): Error {
-        if (error instanceof Error) {
-            if (error.name === 'TimeoutError' || error.name === 'AbortError') {
-                if (options?.signal?.aborted) {
-                    return new Error('Ollama request was cancelled.');
-                }
-                return new Error(`Ollama: request timed out after ${this.requestTimeoutMs}ms.`);
-            }
-            if (
-                error.message.includes('fetch') ||
-                error.message.includes('network') ||
-                error.message.includes('ECONNREFUSED') ||
-                error.message.includes('ENOTFOUND')
-            ) {
-                return new Error(this.describeUnreachable());
-            }
-            return error;
+        if (!(error instanceof Error)) return new Error(`Ollama processing failed: ${String(error)}`);
+        if (isTimeoutAbort(error)) {
+            return options?.signal?.aborted
+                ? new Error('Ollama request was cancelled.')
+                : new Error(`Ollama: request timed out after ${this.requestTimeoutMs}ms.`);
         }
-        return new Error(`Ollama processing failed: ${String(error)}`);
+        return isConnectionMessage(error.message) ? new Error(this.describeUnreachable()) : error;
     }
 
     private arrayBufferToBase64(buffer: ArrayBuffer): string {
         const bytes = new Uint8Array(buffer);
         let binary = '';
-        for (let i = 0; i < bytes.length; i++) {
-            binary += String.fromCharCode(bytes[i]!);
+        for (const byte of bytes) {
+            binary += String.fromCharCode(byte);
         }
         return btoa(binary);
     }

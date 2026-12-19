@@ -74,88 +74,14 @@ export class GeminiProvider extends BaseAIProvider {
             this.requireApiKey(MESSAGES.ERRORS.GEMINI_INVALID_KEY);
 
             const endpoint = `${API_ENDPOINTS.GEMINI_BASE}/${this.model}:generateContent`;
-            let body = this.createRequestBody(prompt, options);
-            const mediaAttached = hasMediaFileData(body);
-
-            let response: HttpResponse;
-            try {
-                response = await this.fetchGeneration(
-                    endpoint,
-                    this.generationRequest(body),
-                    options,
-                    mediaAttached ? MEDIA_INGEST_TIMEOUT_MS : undefined,
-                );
-            } catch (error) {
-                // Ingestion of a very long video can outlast even the raised
-                // window. When the video attachment is what made the request
-                // heavy, degrade to the transcript text immediately — the same
-                // recovery as the input-token-overflow retry below — instead of
-                // failing the provider. Caller cancellation stays untouched.
-                const timedOut = error instanceof Error && REQUEST_TIMEOUT_MESSAGE.test(error.message);
-                if (!mediaAttached || options?.signal?.aborted === true || !timedOut) throw error;
-                logger.warn(
-                    `Gemini video ingestion timed out for ${this.model} — retrying with the transcript text only.`,
-                    'Gemini',
-                );
-                body = this.baseRequestBody(prompt, options);
-                response = await this.fetchGeneration(endpoint, this.generationRequest(body), options);
-            }
-
-            // A 400 caused by the attached video exceeding the model's input-token
-            // budget is retried once without the media: the transcript text alone
-            // sits far below the cap, so the note can still be produced.
-            for (let attempt = 1; attempt <= 2; attempt++) {
-                if (response.status !== 400) break;
-                const errorData = await this.safeJsonParse(response);
-                const remoteMessage = extractRemoteMessage(errorData);
-                if (attempt === 2 || !hasMediaFileData(body) || !isInputTokenOverflow(remoteMessage)) {
-                    // The body is already read, so describe this 400 from what was parsed.
-                    throw new Error(
-                        describeHttpFailure(
-                            { provider: this.name, status: 400, remoteMessage, body: errorData },
-                            this.httpErrorCopy,
-                        ),
-                    );
-                }
-                if (options?.signal?.aborted) {
-                    throw new Error('Request cancelled.');
-                }
-                logger.warn(
-                    `Gemini rejected the video attachment (input token limit) for ${this.model} — ` +
-                        'retrying with the transcript text only.',
-                    'Gemini',
-                );
-                body = this.baseRequestBody(prompt, options);
-                response = await this.fetchGeneration(endpoint, this.generationRequest(body), options);
-            }
+            const initial = await this.sendInitialRequest(endpoint, prompt, options);
+            const response = await this.retryWithoutOversizedMedia(endpoint, prompt, initial, options);
 
             await this.handleAPIError(response);
 
             const data = (await response.json()) as GeminiResponse;
-
-            // Enhanced response validation
-            if (!data.candidates?.length) {
-                throw new Error('No response candidates returned from Gemini API');
-            }
-
-            if (data.candidates[0]!.finishReason === 'SAFETY') {
-                throw new Error('Response blocked by Gemini safety filters. Try rephrasing.');
-            }
-
-            if (
-                !this.validateResponse(data as unknown as Record<string, unknown>, [
-                    'candidates',
-                    '0',
-                    'content',
-                    'parts',
-                    '0',
-                    'text',
-                ])
-            ) {
-                throw new Error('Invalid response format from Gemini API');
-            }
-
-            this.reportFinishReason(data.candidates[0]?.finishReason, options);
+            this.assertUsableResponse(data);
+            this.reportFinishReason(data.candidates?.[0]?.finishReason, options);
 
             return this.extractContent(data as unknown as Record<string, unknown>);
         } catch (error) {
@@ -163,6 +89,105 @@ export class GeminiProvider extends BaseAIProvider {
                 throw error;
             }
             throw new Error(`Gemini processing failed: ${String(error)}`, { cause: error });
+        }
+    }
+
+    /**
+     * First attempt, with the video attached when the prompt called for it.
+     * Ingestion of a very long video can outlast even the raised window; when the
+     * attachment is what made the request heavy, degrade to the transcript text
+     * immediately (the same recovery as the input-token-overflow retry) instead of
+     * failing the provider. Caller cancellation stays untouched.
+     */
+    private async sendInitialRequest(
+        endpoint: string,
+        prompt: string,
+        options?: AIRequestOptions,
+    ): Promise<{ response: HttpResponse; body: GeminiRequestBody }> {
+        const body = this.createRequestBody(prompt, options);
+        const mediaAttached = hasMediaFileData(body);
+        try {
+            const response = await this.fetchGeneration(
+                endpoint,
+                this.generationRequest(body),
+                options,
+                mediaAttached ? MEDIA_INGEST_TIMEOUT_MS : undefined,
+            );
+            return { response, body };
+        } catch (error) {
+            const timedOut = error instanceof Error && REQUEST_TIMEOUT_MESSAGE.test(error.message);
+            if (!mediaAttached || options?.signal?.aborted === true || !timedOut) throw error;
+            logger.warn(
+                `Gemini video ingestion timed out for ${this.model} — retrying with the transcript text only.`,
+                'Gemini',
+            );
+            const textOnly = this.baseRequestBody(prompt, options);
+            const response = await this.fetchGeneration(endpoint, this.generationRequest(textOnly), options);
+            return { response, body: textOnly };
+        }
+    }
+
+    /**
+     * A 400 caused by the attached video exceeding the model's input-token budget
+     * is retried once without the media: the transcript text alone sits far below
+     * the cap, so the note can still be produced. Any other 400 throws its message.
+     */
+    private async retryWithoutOversizedMedia(
+        endpoint: string,
+        prompt: string,
+        initial: { response: HttpResponse; body: GeminiRequestBody },
+        options?: AIRequestOptions,
+    ): Promise<HttpResponse> {
+        let { response, body } = initial;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            if (response.status !== 400) break;
+            const errorData = await this.safeJsonParse(response);
+            const remoteMessage = extractRemoteMessage(errorData);
+            if (attempt === 2 || !hasMediaFileData(body) || !isInputTokenOverflow(remoteMessage)) {
+                // The body is already read, so describe this 400 from what was parsed.
+                throw new Error(
+                    describeHttpFailure(
+                        { provider: this.name, status: 400, remoteMessage, body: errorData },
+                        this.httpErrorCopy,
+                    ),
+                );
+            }
+            if (options?.signal?.aborted) {
+                throw new Error('Request cancelled.');
+            }
+            logger.warn(
+                `Gemini rejected the video attachment (input token limit) for ${this.model} — ` +
+                    'retrying with the transcript text only.',
+                'Gemini',
+            );
+            body = this.baseRequestBody(prompt, options);
+            response = await this.fetchGeneration(endpoint, this.generationRequest(body), options);
+        }
+        return response;
+    }
+
+    /** Throw when the parsed response has no candidates, was safety-blocked, or lacks text. */
+    private assertUsableResponse(data: GeminiResponse): void {
+        const first = data.candidates?.[0];
+        if (!data.candidates?.length || !first) {
+            throw new Error('No response candidates returned from Gemini API');
+        }
+
+        if (first.finishReason === 'SAFETY') {
+            throw new Error('Response blocked by Gemini safety filters. Try rephrasing.');
+        }
+
+        if (
+            !this.validateResponse(data as unknown as Record<string, unknown>, [
+                'candidates',
+                '0',
+                'content',
+                'parts',
+                '0',
+                'text',
+            ])
+        ) {
+            throw new Error('Invalid response format from Gemini API');
         }
     }
 
@@ -239,14 +264,7 @@ export class GeminiProvider extends BaseAIProvider {
 
             // Attach the actual YouTube video so Gemini can watch/listen to it.
             // Gemini ingests public YouTube URLs natively via FileData.
-            if (modelSupportsAudioVideo) {
-                const youtubeUrl = this.extractYouTubeUrl(prompt);
-                if (youtubeUrl) {
-                    videoConfig.contents[0]!.parts.push({
-                        fileData: { fileUri: youtubeUrl, mimeType: 'video/mp4' },
-                    });
-                }
-            }
+            if (modelSupportsAudioVideo) this.attachYouTubeVideo(videoConfig, prompt);
 
             // If the prompt contains a Google Cloud Storage URI (gs://...), attach it
             // as a FileData part for additional video analysis capability.
@@ -261,6 +279,13 @@ export class GeminiProvider extends BaseAIProvider {
         }
 
         return baseConfig;
+    }
+
+    /** Append the prompt's YouTube URL to the first content as a `fileData` part, when there is one. */
+    private attachYouTubeVideo(config: GeminiRequestBody, prompt: string): void {
+        const youtubeUrl = this.extractYouTubeUrl(prompt);
+        if (!youtubeUrl) return;
+        config.contents[0]?.parts.push({ fileData: { fileUri: youtubeUrl, mimeType: 'video/mp4' } });
     }
 
     /**

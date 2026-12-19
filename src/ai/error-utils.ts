@@ -50,47 +50,52 @@ export function sanitizeRemoteMessage(message: unknown, maxLength = 200): string
  * requested, which leaves the fetch's behavior untouched.
  */
 export function createAbortSignal(options: { timeoutMs?: number; signal?: AbortSignal } = {}): AbortSignal | undefined {
-    const signalStatic = AbortSignal as AbortSignalStatic;
-    let timeoutSignal: AbortSignal | undefined;
-    if (options.timeoutMs && options.timeoutMs > 0) {
-        if (typeof signalStatic.timeout === 'function') {
-            timeoutSignal = signalStatic.timeout(options.timeoutMs);
-        } else {
-            // No AbortSignal.timeout on this runtime: falling through would
-            // leave the request with NO timeout at all. Build the abort from
-            // a timer instead (unref'd so it never holds the process).
-            const controller = new AbortController();
-            const timer = window.setTimeout(() => controller.abort(), options.timeoutMs);
-            const maybeUnref = (timer as { unref?: () => void }).unref;
-            if (typeof maybeUnref === 'function') maybeUnref.call(timer);
-            timeoutSignal = controller.signal;
-        }
-    }
+    const timeoutSignal =
+        options.timeoutMs && options.timeoutMs > 0 ? createTimeoutSignal(options.timeoutMs) : undefined;
 
     if (!options.signal) return timeoutSignal;
     if (!timeoutSignal) return options.signal;
 
+    const signalStatic = AbortSignal as AbortSignalStatic;
     if (typeof signalStatic.any === 'function') {
         return signalStatic.any([options.signal, timeoutSignal]);
     }
+    return combineSignalsWithTimer(options.signal, options.timeoutMs);
+}
 
-    // Older runtimes without AbortSignal.any: wire both sources onto one
-    // controller. A caller signal that is ALREADY aborted must abort the
-    // combined signal synchronously — not every runtime retro-fires abort
-    // listeners added after the fact. The fallback timer is unref'd so it
-    // never holds the process.
+/** Let a timer fire without holding the process open, where the runtime supports `unref`. */
+function unrefTimer(timer: number): void {
+    const maybeUnref = (timer as unknown as { unref?: () => void }).unref;
+    if (typeof maybeUnref === 'function') maybeUnref.call(timer);
+}
+
+/**
+ * A signal that aborts after `timeoutMs`. Uses `AbortSignal.timeout` when present;
+ * otherwise builds the abort from a timer, because falling through would leave the
+ * request with NO timeout at all.
+ */
+function createTimeoutSignal(timeoutMs: number): AbortSignal {
+    const signalStatic = AbortSignal as AbortSignalStatic;
+    if (typeof signalStatic.timeout === 'function') return signalStatic.timeout(timeoutMs);
     const controller = new AbortController();
-    const forwardAbort = () => controller.abort();
-    if (options.signal.aborted) {
+    unrefTimer(window.setTimeout(() => controller.abort(), timeoutMs));
+    return controller.signal;
+}
+
+/**
+ * Older runtimes without AbortSignal.any: wire both sources onto one controller.
+ * A caller signal that is ALREADY aborted must abort the combined signal
+ * synchronously, since not every runtime retro-fires abort listeners added after
+ * the fact.
+ */
+function combineSignalsWithTimer(callerSignal: AbortSignal, timeoutMs: number | undefined): AbortSignal {
+    const controller = new AbortController();
+    if (callerSignal.aborted) {
         controller.abort();
     } else {
-        options.signal.addEventListener('abort', forwardAbort, { once: true });
+        callerSignal.addEventListener('abort', () => controller.abort(), { once: true });
     }
-    const timer = window.setTimeout(() => controller.abort(), options.timeoutMs);
-    const cancellable = timer as unknown as { unref?: () => void };
-    if (typeof cancellable.unref === 'function') {
-        cancellable.unref();
-    }
+    unrefTimer(window.setTimeout(() => controller.abort(), timeoutMs));
     return controller.signal;
 }
 
@@ -165,49 +170,63 @@ const CREDITS_PATTERN = /insufficient (credits|balance)|credits? (exhausted|exce
 /** `: <detail>` when the server said something, '' otherwise. */
 const detailOf = (failure: HttpFailure): string => (failure.remoteMessage ? `: ${failure.remoteMessage}` : '');
 
-/** Build the message for a failed provider response. */
-export function describeHttpFailure(failure: HttpFailure, copy: HttpErrorCopy = {}): string {
+/** Fixed one-line messages for the statuses that need no per-call detail. */
+const STATUS_MESSAGES: Partial<Record<number, (failure: HttpFailure, copy: HttpErrorCopy) => string>> = {
+    400: failure => `${failure.provider}: Invalid request${detailOf(failure)}. Check the model configuration.`,
+    401: (failure, copy) =>
+        `${failure.provider}: Invalid or expired API key. Check it in the plugin settings${
+            copy.keysUrl ? ` or at ${copy.keysUrl}` : ''
+        }.`,
+    403: failure => `${failure.provider}: Access denied. Your API key may not have access to this model.`,
+    404: failure => `${failure.provider}: Model not found. Check the model name.`,
+};
+
+/** Statuses that all mean "the service is down, try again". */
+const UNAVAILABLE_STATUSES = new Set([500, 502, 503, 504]);
+
+/** Message for a 402 or a credits-shaped body. */
+function outOfCreditsMessage(provider: string, copy: HttpErrorCopy): string {
+    return `${provider}: Out of credits, or this model needs a paid plan.${
+        copy.billingUrl ? ` Add credits at ${copy.billingUrl}.` : ''
+    }`;
+}
+
+/** Shared per-status wording, once overrides, credits and quota rules have passed. */
+function statusMessage(failure: HttpFailure, copy: HttpErrorCopy): string {
+    const { provider, status } = failure;
+    const fixed = STATUS_MESSAGES[status];
+    if (fixed) return fixed(failure, copy);
+    if (UNAVAILABLE_STATUSES.has(status)) {
+        return `${provider}: Service temporarily unavailable (HTTP ${status}). Try again shortly.`;
+    }
+    return `${provider}: Request failed (HTTP ${status})${detailOf(failure)}.`;
+}
+
+/**
+ * Credits and usage-limit messages, which win over the status. A 401 is always
+ * the key and a 404 always the model, whatever the body says, so those two never
+ * read the body. `undefined` when neither rule applies.
+ */
+function creditsOrQuotaMessage(failure: HttpFailure, copy: HttpErrorCopy): string | undefined {
     const { provider, status, remoteMessage } = failure;
-
-    const custom = copy.any?.(failure) ?? copy.status?.[status]?.(failure);
-    if (custom) return custom;
-
-    // A 401 is always the key and a 404 always the model, whatever the body says;
-    // everywhere else a usage-limit message wins over the status.
     const readBody = status !== 401 && status !== 404;
 
-    const outOfCredits = (): string =>
-        `${provider}: Out of credits, or this model needs a paid plan.${
-            copy.billingUrl ? ` Add credits at ${copy.billingUrl}.` : ''
-        }`;
     if (status === 402 || (readBody && CREDITS_PATTERN.test(remoteMessage))) {
-        return outOfCredits();
+        return outOfCreditsMessage(provider, copy);
     }
 
     // Usage limits read the same wherever they surface (429, 403, even 400).
     if (status === 429 || (readBody && isQuotaMessage(remoteMessage))) {
         return formatQuotaError(remoteMessage, provider);
     }
+    return undefined;
+}
 
-    switch (status) {
-        case 400:
-            return `${provider}: Invalid request${detailOf(failure)}. Check the model configuration.`;
-        case 401:
-            return `${provider}: Invalid or expired API key. Check it in the plugin settings${
-                copy.keysUrl ? ` or at ${copy.keysUrl}` : ''
-            }.`;
-        case 403:
-            return `${provider}: Access denied. Your API key may not have access to this model.`;
-        case 404:
-            return `${provider}: Model not found. Check the model name.`;
-        case 500:
-        case 502:
-        case 503:
-        case 504:
-            return `${provider}: Service temporarily unavailable (HTTP ${status}). Try again shortly.`;
-        default:
-            return `${provider}: Request failed (HTTP ${status})${detailOf(failure)}.`;
-    }
+/** Build the message for a failed provider response. */
+export function describeHttpFailure(failure: HttpFailure, copy: HttpErrorCopy = {}): string {
+    const custom = copy.any?.(failure) ?? copy.status?.[failure.status]?.(failure);
+    if (custom) return custom;
+    return creditsOrQuotaMessage(failure, copy) ?? statusMessage(failure, copy);
 }
 
 /**
@@ -225,39 +244,44 @@ export function extractRetryTime(message: string): string {
     return '';
 }
 
+/** Quota wording by the server-message fragments that trigger it, most specific first. */
+const QUOTA_RULES: Array<{ fragments: string[]; message: (retryInfo: string) => string }> = [
+    {
+        // Free tier quota exhausted
+        fragments: ['free tier', 'free_tier', 'limit: 0'],
+        message: retry => `Free tier quota exhausted.${retry} Upgrade your plan or wait for quota reset.`,
+    },
+    {
+        // Rate limiting (tokens per minute/second)
+        fragments: ['tokens per minute', 'tokens per second'],
+        message: retry => `Rate limit reached.${retry} Try a shorter video or wait.`,
+    },
+    {
+        // Request rate limiting
+        fragments: ['requests per minute', 'requests per second'],
+        message: retry => `Request limit reached.${retry}`,
+    },
+    {
+        // General quota exceeded
+        fragments: ['quota exceeded', 'quota'],
+        message: retry => `API quota exceeded.${retry} Check your usage.`,
+    },
+    {
+        // Generic rate limit
+        fragments: ['rate limit'],
+        message: retry => `Rate limit reached.${retry} Wait a moment before retrying.`,
+    },
+];
+
 /**
  * Format quota/limit errors consistently across providers
  */
 export function formatQuotaError(rawMessage: string, provider: string): string {
     const retryInfo = extractRetryTime(rawMessage);
     const lowerMessage = rawMessage.toLowerCase();
-
-    // Free tier quota exhausted
-    if (lowerMessage.includes('free tier') || lowerMessage.includes('free_tier') || lowerMessage.includes('limit: 0')) {
-        return `${provider}: Free tier quota exhausted.${retryInfo} Upgrade your plan or wait for quota reset.`;
-    }
-
-    // Rate limiting (tokens per minute/second)
-    if (lowerMessage.includes('tokens per minute') || lowerMessage.includes('tokens per second')) {
-        return `${provider}: Rate limit reached.${retryInfo} Try a shorter video or wait.`;
-    }
-
-    // Request rate limiting
-    if (lowerMessage.includes('requests per minute') || lowerMessage.includes('requests per second')) {
-        return `${provider}: Request limit reached.${retryInfo}`;
-    }
-
-    // General quota exceeded
-    if (lowerMessage.includes('quota exceeded') || lowerMessage.includes('quota')) {
-        return `${provider}: API quota exceeded.${retryInfo} Check your usage.`;
-    }
-
-    // Generic rate limit
-    if (lowerMessage.includes('rate limit')) {
-        return `${provider}: Rate limit reached.${retryInfo} Wait a moment before retrying.`;
-    }
-
-    return `${provider}: API limit reached.${retryInfo}`;
+    // First matching rule wins, so the order is the precedence.
+    const rule = QUOTA_RULES.find(candidate => candidate.fragments.some(fragment => lowerMessage.includes(fragment)));
+    return `${provider}: ${rule ? rule.message(retryInfo) : `API limit reached.${retryInfo}`}`;
 }
 
 /**
