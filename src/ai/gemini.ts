@@ -1,5 +1,6 @@
 import { API_ENDPOINTS, AI_MODELS, PROVIDER_MODEL_OPTIONS } from '../constants/index';
 import { BaseAIProvider } from './base';
+import type { HttpRequest, HttpResponse } from '../services/http';
 import { logger } from '../services/logger';
 import { MESSAGES } from '../constants/index';
 import type { AIRequestOptions, VideoTranscription } from '../types';
@@ -76,7 +77,7 @@ export class GeminiProvider extends BaseAIProvider {
             let body = this.createRequestBody(prompt, options);
             const mediaAttached = hasMediaFileData(body);
 
-            let response: Response;
+            let response: HttpResponse;
             try {
                 response = await this.fetchGeneration(
                     endpoint,
@@ -175,7 +176,7 @@ export class GeminiProvider extends BaseAIProvider {
     }
 
     /** Generation request for a ready-made body (POST + key header + JSON). */
-    private generationRequest(body: GeminiRequestBody): RequestInit {
+    private generationRequest(body: GeminiRequestBody): HttpRequest {
         return {
             method: 'POST',
             headers: this.createHeaders(),

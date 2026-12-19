@@ -247,7 +247,7 @@ export function formatRetryLabel(failedCount: number): string {
 
 /** The theme Obsidian is showing: it marks `<body>` with `theme-dark` / `theme-light`. */
 export function obsidianTheme(
-    body: HTMLElement | null = typeof document === 'undefined' ? null : document.body,
+    body: HTMLElement | null = typeof document === 'undefined' ? null : activeDocument.body,
 ): ModalTheme {
     return body?.classList.contains('theme-dark') ? 'dark' : 'light';
 }
@@ -277,13 +277,15 @@ export function resolveTheme(choice: ModalThemeChoice, body?: HTMLElement | null
 // ── Keyboard + timing helpers ────────────────────────────────────────────────
 
 /** True when the user has text selected — Mod+C must copy that, not our note path. */
-export function hasTextSelection(doc: Document = document): boolean {
+export function hasTextSelection(doc: Document = activeDocument): boolean {
     // window.getSelection() does not report selections inside form fields in
     // Chromium — check the active element too, or Ctrl+C in the instructions
     // box would copy the note path instead of the user's text.
     const active = doc.activeElement;
-    if (active?.instanceOf(HTMLInputElement) || active?.instanceOf(HTMLTextAreaElement)) {
-        return active.selectionStart !== active.selectionEnd;
+    // Matched by tag rather than `instanceof`, which misses elements of a popout window before Obsidian 1.16.
+    if (active?.tagName === 'INPUT' || active?.tagName === 'TEXTAREA') {
+        const field = active as HTMLInputElement | HTMLTextAreaElement;
+        return field.selectionStart !== field.selectionEnd;
     }
     const selection = doc.getSelection?.()?.toString() ?? '';
     return selection.trim().length > 0;

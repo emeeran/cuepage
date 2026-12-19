@@ -3,12 +3,14 @@ import { isOllamaCloudEndpoint, resolveOllamaApiBase } from './ai/ollama';
 import { DEFAULT_SETTINGS } from './constants/defaults';
 import { API_KEY_FIELDS, MAX_CUSTOM_PROMPT_LENGTH, ValidationUtils } from './validation';
 import { OutputFormat, YouTubePluginSettings } from './types';
-import { App, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
+import { App, Notice, Plugin, PluginSettingTab, requireApiVersion, Setting } from 'obsidian';
 import { handleError } from './services/error-handler';
 import { FORMAT_META } from './templates/format-templates';
 import { FORMAT_ORDER } from './components/features/youtube/youtube-modal-utils';
 import { errorMessage, logger } from './services/logger';
 import { asyncListener } from './dom';
+import { httpRequest } from './services/http';
+import { createAbortSignal, MODEL_LIST_TIMEOUT_MS } from './ai/error-utils';
 
 interface PluginWithSettings extends Plugin {
     settings: YouTubePluginSettings;
@@ -27,6 +29,12 @@ const DEFAULT_OLLAMA_ENDPOINT = DEFAULT_SETTINGS.ollamaEndpoint;
 export interface SettingsTabOptions {
     plugin: PluginWithSettings;
     onSettingsChange: (settings: YouTubePluginSettings) => Promise<void>;
+}
+
+/** A key test: GET `url` with the key in `headers`, bounded like the model lists; non-2xx throws. */
+async function checkKeyRequest(url: string, headers: Record<string, string>): Promise<void> {
+    const res = await httpRequest(url, { headers, signal: createAbortSignal({ timeoutMs: MODEL_LIST_TIMEOUT_MS }) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
 export class YouTubeSettingsTab extends PluginSettingTab {
@@ -151,11 +159,12 @@ export class YouTubeSettingsTab extends PluginSettingTab {
             const rect = manageBtn.getBoundingClientRect();
             dropdown.style.setProperty('--ytc-menu-top', `${rect.bottom + 4}px`);
             dropdown.style.setProperty('--ytc-menu-right', `${window.innerWidth - rect.right}px`);
+            const doc = activeDocument;
             window.setTimeout(() => {
-                document.addEventListener('click', function dismiss(ev) {
+                doc.addEventListener('click', function dismiss(ev) {
                     if (!dropdown.contains(ev.target as Node)) {
                         dropdown.remove();
-                        document.removeEventListener('click', dismiss);
+                        doc.removeEventListener('click', dismiss);
                     }
                 });
             }, 0);
@@ -190,10 +199,9 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 validate: async (key: string) => {
                     // Send the key as a header (matches the provider path) so it
                     // cannot leak into URL-based logs.
-                    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
-                        headers: { 'x-goog-api-key': key },
+                    await checkKeyRequest('https://generativelanguage.googleapis.com/v1beta/models', {
+                        'x-goog-api-key': key,
                     });
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 },
             },
             {
@@ -202,10 +210,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 placeholder: 'gsk_...',
                 key: 'groqApiKey' as const,
                 validate: async (key: string) => {
-                    const res = await fetch('https://api.groq.com/openai/v1/models', {
-                        headers: { Authorization: `Bearer ${key}` },
-                    });
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    await checkKeyRequest('https://api.groq.com/openai/v1/models', { Authorization: `Bearer ${key}` });
                 },
             },
             {
@@ -214,10 +219,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 placeholder: 'hf_...',
                 key: 'huggingFaceApiKey' as const,
                 validate: async (key: string) => {
-                    const res = await fetch('https://huggingface.co/api/whoami-v2', {
-                        headers: { Authorization: `Bearer ${key}` },
-                    });
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    await checkKeyRequest('https://huggingface.co/api/whoami-v2', { Authorization: `Bearer ${key}` });
                 },
             },
             {
@@ -226,10 +228,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                 placeholder: 'sk-or-...',
                 key: 'openRouterApiKey' as const,
                 validate: async (key: string) => {
-                    const res = await fetch('https://openrouter.ai/api/v1/models', {
-                        headers: { Authorization: `Bearer ${key}` },
-                    });
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    await checkKeyRequest('https://openrouter.ai/api/v1/models', { Authorization: `Bearer ${key}` });
                 },
             },
             {
@@ -242,8 +241,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
                     const isCloud = isOllamaCloudEndpoint(endpoint ?? '');
                     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
                     if (isCloud && key) headers['Authorization'] = `Bearer ${key}`;
-                    const res = await fetch(`${resolveOllamaApiBase(endpoint)}/tags`, { headers });
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    await checkKeyRequest(`${resolveOllamaApiBase(endpoint)}/tags`, headers);
                 },
             },
         ];
@@ -715,18 +713,24 @@ export class YouTubeSettingsTab extends PluginSettingTab {
             key: keyof YouTubePluginSettings;
         },
     ): void {
-        new Setting(container)
+        // Obsidian 1.16+ shows a slider's value inline; older versions get it as a label here.
+        const showValue = !requireApiVersion('1.16.0');
+        let valueEl: HTMLElement | undefined;
+        const setting = new Setting(container)
             .setName(opts.label)
             .setDesc(opts.desc ?? '')
             .addSlider(slider =>
                 slider
                     .setLimits(opts.min, opts.max, opts.step)
                     .setValue(opts.value)
-                    .setDynamicTooltip()
                     .onChange(async v => {
+                        if (valueEl) valueEl.textContent = String(v);
                         await this.updateSetting(opts.key, opts.step < 1 ? parseFloat(String(v)) : parseInt(String(v)));
                     }),
             );
+        if (showValue) {
+            valueEl = setting.controlEl.createSpan({ cls: 'ytc-slider-value', text: String(opts.value) });
+        }
     }
 
     // ── Settings persistence ─────────────────────────────────────────────
@@ -970,7 +974,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
 
     // ── Toast ────────────────────────────────────────────────────────────
     private showToast(message: string, type: 'success' | 'error' | 'info'): void {
-        const toast = document.body.createDiv({ cls: `${CSS_PREFIX}-toast ${type}` });
+        const toast = activeDocument.body.createDiv({ cls: `${CSS_PREFIX}-toast ${type}` });
         toast.createSpan({ text: type === 'success' ? '✅' : type === 'error' ? '❌' : 'ℹ️' });
         toast.createSpan({ text: message });
         window.setTimeout(() => {
@@ -981,11 +985,10 @@ export class YouTubeSettingsTab extends PluginSettingTab {
     // ── Section state persistence ────────────────────────────────────────
     private loadSectionStates(): void {
         try {
-            const stored = localStorage.getItem(this.SECTION_STATES_KEY);
-            if (stored)
-                Object.entries(JSON.parse(stored) as Record<string, unknown>).forEach(([k, v]) =>
-                    this.sectionStates.set(k, Boolean(v)),
-                );
+            const stored: unknown = this.app.loadLocalStorage(this.SECTION_STATES_KEY);
+            if (stored !== null && typeof stored === 'object') {
+                Object.entries(stored).forEach(([k, v]) => this.sectionStates.set(k, Boolean(v)));
+            }
         } catch (error) {
             logger.debug('Could not read section states — using defaults', 'Settings', { error: errorMessage(error) });
         }
@@ -997,7 +1000,7 @@ export class YouTubeSettingsTab extends PluginSettingTab {
             this.sectionStates.forEach((v, k) => {
                 states[k] = v;
             });
-            localStorage.setItem(this.SECTION_STATES_KEY, JSON.stringify(states));
+            this.app.saveLocalStorage(this.SECTION_STATES_KEY, states);
         } catch (error) {
             logger.debug('Could not save section states', 'Settings', { error: errorMessage(error) });
         }

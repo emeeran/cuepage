@@ -60,7 +60,7 @@ export function createAbortSignal(options: { timeoutMs?: number; signal?: AbortS
             // leave the request with NO timeout at all. Build the abort from
             // a timer instead (unref'd so it never holds the process).
             const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+            const timer = window.setTimeout(() => controller.abort(), options.timeoutMs);
             const maybeUnref = (timer as { unref?: () => void }).unref;
             if (typeof maybeUnref === 'function') maybeUnref.call(timer);
             timeoutSignal = controller.signal;
@@ -86,7 +86,7 @@ export function createAbortSignal(options: { timeoutMs?: number; signal?: AbortS
     } else {
         options.signal.addEventListener('abort', forwardAbort, { once: true });
     }
-    const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+    const timer = window.setTimeout(() => controller.abort(), options.timeoutMs);
     const cancellable = timer as unknown as { unref?: () => void };
     if (typeof cancellable.unref === 'function') {
         cancellable.unref();
@@ -296,5 +296,6 @@ export function isNetworkFailure(error: unknown): boolean {
         'enotfound',
         'econnreset',
         'fetch failed',
+        'net::err_', // Electron's network errors, as `requestUrl` reports them
     ].some(fragment => lowered.includes(fragment));
 }

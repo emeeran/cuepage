@@ -82,7 +82,6 @@ describe('styles.css carries every hook the code relies on', () => {
         '.ytc-detail-line.is-error',
         '.ytc-note-link',
         '.ytc-error-actions',
-        '.ytc-offscreen-copy',
         '.ytc-settings-validation',
         '.ytc-settings-validation.is-empty',
         '.ytc-settings-validation-row',

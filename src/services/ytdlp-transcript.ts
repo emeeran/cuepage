@@ -210,13 +210,13 @@ export class YtDlpTranscriptService {
      */
     private pauseBetweenAttempts(signal?: AbortSignal): Promise<void> {
         return new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(resolve, 2_000);
+            const timer = window.setTimeout(resolve, 2_000);
             const maybeUnref = (timer as unknown as { unref?: () => void }).unref;
             if (typeof maybeUnref === 'function') maybeUnref.call(timer);
             signal?.addEventListener(
                 'abort',
                 () => {
-                    clearTimeout(timer);
+                    window.clearTimeout(timer);
                     reject(new RequestAbortedError());
                 },
                 { once: true },
@@ -247,7 +247,7 @@ export class YtDlpTranscriptService {
             const finish = (fn: () => void) => {
                 if (settled) return;
                 settled = true;
-                clearTimeout(timer);
+                window.clearTimeout(timer);
                 signal?.removeEventListener('abort', onAbort);
                 fn();
             };
@@ -255,7 +255,7 @@ export class YtDlpTranscriptService {
                 child.kill('SIGKILL');
                 finish(() => reject(new RequestAbortedError()));
             };
-            const timer = setTimeout(() => {
+            const timer = window.setTimeout(() => {
                 child.kill('SIGKILL');
                 finish(() => reject(new Error(`yt-dlp timed out after ${YTDLP_TIMEOUT_MS}ms`)));
             }, YTDLP_TIMEOUT_MS);

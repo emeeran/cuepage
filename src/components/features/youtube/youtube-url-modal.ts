@@ -182,6 +182,7 @@ export class YouTubeUrlModal extends BaseModal {
         private options: YouTubeUrlModalOptions,
     ) {
         super(app);
+        UserPreferencesService.useStorage(app);
 
         this.url = options.initialUrl ?? '';
 
@@ -921,7 +922,7 @@ export class YouTubeUrlModal extends BaseModal {
         this.scope.register([], 'Enter', () => {
             // In a multi-line field Enter means "new line" — starting a run
             // instead would make the instructions box impossible to type in.
-            if (isMultilineField(document.activeElement)) return true;
+            if (isMultilineField(activeDocument.activeElement)) return true;
 
             if (this.processButton && !this.processButton.disabled) {
                 this.processButton.click();
@@ -946,7 +947,7 @@ export class YouTubeUrlModal extends BaseModal {
             // there is nothing selected to copy instead.
             if (hasTextSelection()) return true;
 
-            if (document.activeElement !== this.urlInput && this.processedFilePath) {
+            if (activeDocument.activeElement !== this.urlInput && this.processedFilePath) {
                 void this.handleCopyPath();
                 return false;
             }
@@ -1523,30 +1524,11 @@ export class YouTubeUrlModal extends BaseModal {
         try {
             await navigator.clipboard.writeText(this.lastErrorMessage);
             this.flashButtonLabel(this.copyErrorButton, '✅ Copied!');
-        } catch {
-            if (this.copyErrorWithFallback()) {
-                this.flashButtonLabel(this.copyErrorButton, '✅ Copied!');
-            } else {
-                new Notice('❌ Could not copy the error message');
-            }
-        }
-    }
-
-    /** Clipboard API fallback for environments where writeText is unavailable. */
-    private copyErrorWithFallback(): boolean {
-        try {
-            const textarea = createEl('textarea');
-            textarea.value = this.lastErrorMessage;
-            textarea.setAttribute('readonly', 'true');
-            textarea.className = 'ytc-offscreen-copy';
-            document.body.appendChild(textarea);
-            textarea.select();
-            const copied = document.execCommand('copy');
-            textarea.remove();
-            return copied;
         } catch (error) {
-            logger.debug('Legacy copy fallback failed', 'Modal', { error: errorMessage(error) });
-            return false;
+            // Obsidian always has the async Clipboard API; a failure here is a
+            // denied permission, which the deprecated execCommand path could not fix.
+            logger.debug('Could not copy the error message', 'Modal', { error: errorMessage(error) });
+            new Notice('❌ Could not copy the error message');
         }
     }
 

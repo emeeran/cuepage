@@ -32,7 +32,7 @@ export interface UrlHandlerConfig {
 
 export class UrlHandler {
     private handledTempFiles: Set<string> = new Set();
-    private pendingUrls: Map<string, NodeJS.Timeout> = new Map();
+    private pendingUrls: Map<string, number> = new Map();
 
     constructor(
         private app: App,
@@ -157,7 +157,7 @@ export class UrlHandler {
 
         if (this.pendingUrls.has(result.url)) {
             logger.debug('Cancelling pending handler for URL', 'UrlHandler', { url: result.url });
-            clearTimeout(this.pendingUrls.get(result.url));
+            window.clearTimeout(this.pendingUrls.get(result.url));
         }
 
         // Mark as handled immediately to prevent duplicates
@@ -167,7 +167,7 @@ export class UrlHandler {
         }
 
         // Debounce to handle rapid-fire events
-        const timeout = setTimeout(() => {
+        const timeout = window.setTimeout(() => {
             logger.info('Processing URL after debounce', 'UrlHandler', { url: result.url });
             this.onUrlDetected(result);
             this.pendingUrls.delete(result.url);
@@ -387,7 +387,7 @@ export class UrlHandler {
      * Clear all handled URLs and pending operations
      */
     public clear(): void {
-        this.pendingUrls.forEach(timeout => clearTimeout(timeout));
+        this.pendingUrls.forEach(timeout => window.clearTimeout(timeout));
         this.pendingUrls.clear();
 
         this.handledTempFiles.clear();

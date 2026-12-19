@@ -1,5 +1,6 @@
 import { handleError } from './services/error-handler';
 import { errorMessage, logger, LogLevel, setLogLevel } from './services/logger';
+import { UserPreferencesService } from './services/user-preferences-service';
 import { MESSAGES } from './constants/index';
 import {
     AIResponse,
@@ -203,7 +204,8 @@ function redactPluginData(data: unknown): Record<string, unknown> {
 }
 
 export default class YoutubeClipperPlugin extends Plugin {
-    private _settings: YouTubePluginSettings = DEFAULT_SETTINGS;
+    /** The live settings (Obsidian's `Plugin.settings` slot, which the settings tab reads). */
+    settings: YouTubePluginSettings = DEFAULT_SETTINGS;
     private serviceContainer?: ServiceContainer;
     private ribbonIcon?: HTMLElement | null;
     private isUnloading = false;
@@ -217,6 +219,9 @@ export default class YoutubeClipperPlugin extends Plugin {
     async onload(): Promise<void> {
         // Version comes from manifest.json — never hardcode it here.
         logger.info(`Initializing YoutubeClipper Plugin v${this.manifest.version}...`);
+
+        // Modal preferences (theme, last format, …) are kept per vault.
+        UserPreferencesService.useStorage(this.app);
 
         try {
             await this.loadSettings();
@@ -268,8 +273,8 @@ export default class YoutubeClipperPlugin extends Plugin {
 
     private async initializeServices(): Promise<void> {
         // `manifest.dir` scopes the opt-in on-disk transcript cache to this plugin.
-        this.serviceContainer = new ServiceContainer(this._settings, this.app, this.manifest.dir);
-        this.urlHandler = new UrlHandler(this.app, this._settings, this.handleUrlDetection.bind(this));
+        this.serviceContainer = new ServiceContainer(this.settings, this.app, this.manifest.dir);
+        this.urlHandler = new UrlHandler(this.app, this.settings, this.handleUrlDetection.bind(this));
         this.historyService = new ProcessingHistoryService(this);
         await this.historyService.loadAsync();
     }
@@ -422,15 +427,15 @@ export default class YoutubeClipperPlugin extends Plugin {
             const aiService = this.serviceContainer.aiService;
             const providers = aiService ? aiService.getProviderNames() : [];
             // Use cached models if available, modal will auto-fetch from API on open
-            const modelOptionsMap: Record<string, string[]> = this._settings.modelOptionsCache ?? {};
+            const modelOptionsMap: Record<string, string[]> = this.settings.modelOptionsCache ?? {};
 
             const modal = new YouTubeUrlModal(this.app, {
                 onProcess: (url: string, runOptions?: ProcessingOptions) => this.processYouTubeVideo(url, runOptions),
                 onOpenFile: this.openFileByPath.bind(this),
                 ...(initialUrl && { initialUrl }),
                 providers,
-                defaultMaxTokens: this._settings.defaultMaxTokens,
-                defaultTemperature: this._settings.defaultTemperature,
+                defaultMaxTokens: this.settings.defaultMaxTokens,
+                defaultTemperature: this.settings.defaultTemperature,
                 modelOptions: modelOptionsMap,
                 fetchModels: async () => {
                     try {
@@ -439,7 +444,7 @@ export default class YoutubeClipperPlugin extends Plugin {
                         }
                         const aiService = this.serviceContainer.aiService;
                         const map = await aiService.fetchLatestModels();
-                        this._settings.modelOptionsCache = map;
+                        this.settings.modelOptionsCache = map;
 
                         await this.saveSettings();
                         return map;
@@ -460,8 +465,8 @@ export default class YoutubeClipperPlugin extends Plugin {
                         const models = await aiService.fetchLatestModelsForProvider(provider, forceRefresh);
                         if (models && models.length > 0) {
                             // Update model cache
-                            this._settings.modelOptionsCache = {
-                                ...this._settings.modelOptionsCache,
+                            this.settings.modelOptionsCache = {
+                                ...this.settings.modelOptionsCache,
                                 [provider]: models,
                             };
 
@@ -476,7 +481,7 @@ export default class YoutubeClipperPlugin extends Plugin {
                         return [];
                     }
                 },
-                enableAutoFallback: this._settings.enableAutoFallback ?? true,
+                enableAutoFallback: this.settings.enableAutoFallback ?? true,
                 onModalClosed: () => {
                     this.modalOpen = false;
                 },
@@ -514,7 +519,7 @@ export default class YoutubeClipperPlugin extends Plugin {
             logger.warn('AI reply hit the output-token limit', 'Plugin', { format, maxTokens });
             return;
         }
-        if (this._settings.customPrompts?.[format]?.trim()) return;
+        if (this.settings.customPrompts?.[format]?.trim()) return;
         const { missingSections } = checkNoteStructure(content, format);
         if (missingSections.length) {
             warnings.push(missingSectionsWarning(missingSections));
@@ -595,7 +600,7 @@ export default class YoutubeClipperPlugin extends Plugin {
             assertLive();
             new Notice(MESSAGES.PROCESSING);
 
-            const validation = ValidationUtils.validateSettings(this._settings as unknown as Record<string, unknown>);
+            const validation = ValidationUtils.validateSettings(this.settings as unknown as Record<string, unknown>);
             if (!validation.isValid) {
                 throw new Error(`Configuration invalid: ${validation.errors.join(', ')}`);
             }
@@ -611,7 +616,7 @@ export default class YoutubeClipperPlugin extends Plugin {
 
             // Duplicate check, before any AI work. Warn and continue — never block.
             const existing = this.historyService?.find(videoId);
-            if (existing && this._settings.warnOnDuplicates !== false) {
+            if (existing && this.settings.warnOnDuplicates !== false) {
                 result.duplicateOfPath = existing.filePath;
                 const processedOn = new Date(existing.processedAt);
                 const when = Number.isNaN(processedOn.getTime()) ? 'an unknown date' : processedOn.toLocaleDateString();
@@ -646,7 +651,7 @@ export default class YoutubeClipperPlugin extends Plugin {
             }
 
             // Segments are only handed over when timestamp links are enabled.
-            const segments = this._settings.includeTimestamps !== false ? transcript.segments : undefined;
+            const segments = this.settings.includeTimestamps !== false ? transcript.segments : undefined;
 
             // Set as soon as PromptService trims the transcript to this format's
             // budget — the real numbers, not a guess.
@@ -667,11 +672,11 @@ export default class YoutubeClipperPlugin extends Plugin {
                 format,
                 transcript: transcript.fullText,
                 segments,
-                performanceMode: performanceMode ?? this._settings.performanceMode ?? 'balanced',
+                performanceMode: performanceMode ?? this.settings.performanceMode ?? 'balanced',
                 providerName,
                 videoAttached: attachVideo,
                 userInstructions,
-                customPrompts: this._settings.customPrompts,
+                customPrompts: this.settings.customPrompts,
                 onTruncated,
             });
 
@@ -682,8 +687,8 @@ export default class YoutubeClipperPlugin extends Plugin {
             const { maxTokens: effectiveMaxTokens, temperature: effectiveTemperature } = resolveGenerationParams(
                 format,
                 {
-                    maxTokens: maxTokens ?? this._settings.defaultMaxTokens,
-                    temperature: temperature ?? this._settings.defaultTemperature,
+                    maxTokens: maxTokens ?? this.settings.defaultMaxTokens,
+                    temperature: temperature ?? this.settings.defaultTemperature,
                 },
                 transcript.fullText?.length ?? 0,
             );
@@ -701,7 +706,7 @@ export default class YoutubeClipperPlugin extends Plugin {
             const chain = this.buildProviderChain(
                 providerName,
                 aiService,
-                enableAutoFallback ?? this._settings.enableAutoFallback ?? true,
+                enableAutoFallback ?? this.settings.enableAutoFallback ?? true,
             );
             const failedProviders: string[] = [];
             const failedReasons = new Map<string, string>();
@@ -814,7 +819,7 @@ export default class YoutubeClipperPlugin extends Plugin {
 
             progress('save', 'Saving note…');
             assertLive();
-            const filePath = await fileService.saveToFile(videoData.title, formattedContent, this._settings.outputPath);
+            const filePath = await fileService.saveToFile(videoData.title, formattedContent, this.settings.outputPath);
 
             // The note now exists in the vault, so the run has succeeded. Commit that before
             // any bookkeeping: a late cancel or a failed history write must not turn a written
@@ -878,7 +883,7 @@ export default class YoutubeClipperPlugin extends Plugin {
         videoId: string,
         signal?: AbortSignal,
     ): Promise<CaptionFetch> {
-        const language = this._settings.transcriptLanguage;
+        const language = this.settings.transcriptLanguage;
 
         if (typeof videoService.fetchTranscriptOutcome === 'function') {
             try {
@@ -974,7 +979,7 @@ export default class YoutubeClipperPlugin extends Plugin {
         const transcribed = await this.transcribeFromAudio(run);
         if (transcribed.transcript) return transcribed.transcript;
 
-        if (this._settings.requireTranscript !== false) {
+        if (this.settings.requireTranscript !== false) {
             const error = `${fetched.message}\n${transcribed.why}\n${NO_NOTE_WITHOUT_TRANSCRIPT}`;
             new Notice(error);
             return { ok: false, error };
@@ -992,7 +997,7 @@ export default class YoutubeClipperPlugin extends Plugin {
     private async transcribeFromAudio(
         run: TranscriptRun,
     ): Promise<{ transcript: ResolvedTranscript; why?: undefined } | { transcript?: undefined; why: string }> {
-        if (this._settings.transcribeWithoutCaptions === false) return { why: TRANSCRIPTION_DISABLED_HINT };
+        if (this.settings.transcribeWithoutCaptions === false) return { why: TRANSCRIPTION_DISABLED_HINT };
         const transcriber = this.serviceContainer?.transcriptionService;
         if (transcriber?.isAvailable() !== true) return { why: TRANSCRIPTION_UNAVAILABLE_HINT };
 
@@ -1042,7 +1047,7 @@ export default class YoutubeClipperPlugin extends Plugin {
 
     private async openFileByPath(filePath: string): Promise<void> {
         try {
-            await new Promise(resolve => setTimeout(resolve, 300));
+            await new Promise(resolve => window.setTimeout(resolve, 300));
             const cleanPath = filePath.startsWith('/') ? filePath.substring(1) : filePath;
             const file = this.app.vault.getAbstractFileByPath(cleanPath);
 
@@ -1077,10 +1082,10 @@ export default class YoutubeClipperPlugin extends Plugin {
 
     private async handleSettingsChange(newSettings: YouTubePluginSettings): Promise<void> {
         try {
-            this._settings = { ...newSettings };
+            this.settings = { ...newSettings };
             await this.saveSettings();
-            await this.serviceContainer?.updateSettings(this._settings);
-            this.urlHandler?.updateSettings(this._settings);
+            await this.serviceContainer?.updateSettings(this.settings);
+            this.urlHandler?.updateSettings(this.settings);
         } catch (error) {
             handleError(error as Error, 'Settings update');
             throw error;
@@ -1093,28 +1098,28 @@ export default class YoutubeClipperPlugin extends Plugin {
         // redacted summary, never the object itself.
         logger.debug('[YT-CLIPPER] Settings loaded from data.json:', 'Plugin', redactPluginData(loadedData));
         // data.json also holds the processing history, which ProcessingHistoryService
-        // owns. Keep it out of `_settings`: a load-time copy riding along here would be
+        // owns. Keep it out of `settings`: a load-time copy riding along here would be
         // written back by every later saveSettings() and erase newer history entries.
         const settingsData: Record<string, unknown> = { ...((loadedData ?? {}) as Record<string, unknown>) };
         delete settingsData[PROCESSING_HISTORY_KEY];
-        this._settings = Object.assign({}, DEFAULT_SETTINGS, settingsData);
+        this.settings = Object.assign({}, DEFAULT_SETTINGS, settingsData);
 
         // Older versions kept API-key bookkeeping in localStorage; nothing reads it now.
         SecureConfigService.removeLegacyKeyMetadata();
 
-        logger.debug('[YT-CLIPPER] Settings after merge:', 'Plugin', redactPluginData(this._settings));
+        logger.debug('[YT-CLIPPER] Settings after merge:', 'Plugin', redactPluginData(this.settings));
     }
 
     private async saveSettings(): Promise<void> {
         // Join the shared plugin-data lock: `saveData` replaces the whole
-        // data.json, and `_settings` holds the snapshot taken at load time —
+        // data.json, and `settings` holds the snapshot taken at load time —
         // writing it verbatim would revert history entries
         // ProcessingHistoryService added since startup. Re-read under the
         // lock, let the history key pass through from the fresh read (that
         // service owns it exclusively), and overlay the settings on top.
         await withPluginDataLock(async () => {
             const fresh = ((await this.loadData()) as Record<string, unknown> | null) ?? {};
-            const settings: Record<string, unknown> = { ...this._settings };
+            const settings: Record<string, unknown> = { ...this.settings };
             delete settings[PROCESSING_HISTORY_KEY];
             await this.saveData({ ...fresh, ...settings });
         });
@@ -1153,11 +1158,6 @@ export default class YoutubeClipperPlugin extends Plugin {
 
     // Public method to get current settings
     getCurrentSettings(): YouTubePluginSettings {
-        return { ...this._settings };
-    }
-
-    // Public getter for settings (used by settings tab)
-    get settings(): YouTubePluginSettings {
-        return this._settings;
+        return { ...this.settings };
     }
 }

@@ -1,4 +1,5 @@
 import { ModalThemeChoice, OutputFormat, PerformanceMode } from '../types';
+import type { App } from 'obsidian';
 import { logger } from './logger';
 
 /**
@@ -45,6 +46,9 @@ function migrateFormatName(oldFormat: string): string | null {
     return migrationMap[oldFormat] ?? null;
 }
 
+/** The two `App` methods the preferences need — Obsidian's per-vault localStorage. */
+type PreferenceStorage = Pick<App, 'loadLocalStorage' | 'saveLocalStorage'>;
+
 /** What localStorage may hold: an older version's format names, or anything a user edited in. */
 type StoredPreferences = Omit<Partial<UserPreferences>, 'formatUsage' | 'lastFormat'> & {
     formatUsage?: Record<string, unknown>;
@@ -53,6 +57,14 @@ type StoredPreferences = Omit<Partial<UserPreferences>, 'formatUsage' | 'lastFor
 
 export class UserPreferencesService {
     private static readonly STORAGE_KEY = 'yt-clipper-user-preferences';
+
+    /** The vault's slice of localStorage; until one is given, preferences read as defaults and are not kept. */
+    private static storage: PreferenceStorage | undefined;
+
+    /** Keep preferences per vault, through `App#loadLocalStorage` / `App#saveLocalStorage`. */
+    static useStorage(storage: PreferenceStorage): void {
+        this.storage = storage;
+    }
     private static readonly DEFAULT_PREFERENCES: UserPreferences = {
         formatUsage: {
             'executive-summary': 0,
@@ -71,9 +83,9 @@ export class UserPreferencesService {
      */
     static loadPreferences(): UserPreferences {
         try {
-            const stored = localStorage.getItem(this.STORAGE_KEY);
-            if (stored) {
-                const parsed = JSON.parse(stored) as StoredPreferences;
+            const stored: unknown = this.storage?.loadLocalStorage(this.STORAGE_KEY);
+            if (stored !== null && stored !== undefined) {
+                const parsed = (typeof stored === 'string' ? JSON.parse(stored) : stored) as StoredPreferences;
                 // Migrate old format names to new ones
                 const formatUsage = parsed.formatUsage ?? {};
                 const migratedFormatUsage: Record<string, number> = {};
@@ -109,7 +121,7 @@ export class UserPreferencesService {
      */
     static savePreferences(preferences: UserPreferences): void {
         try {
-            localStorage.setItem(this.STORAGE_KEY, JSON.stringify(preferences));
+            this.storage?.saveLocalStorage(this.STORAGE_KEY, preferences);
         } catch (error) {
             logger.warn(
                 `User preferences could not be saved: ${error instanceof Error ? error.message : String(error)}`,

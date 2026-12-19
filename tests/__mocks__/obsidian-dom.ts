@@ -228,4 +228,7 @@ export function installObsidianDomShims(win: Window & typeof globalThis = window
         },
     };
     for (const [name, fn] of Object.entries(globals)) define(win, name, fn);
+    // Obsidian's popout-aware globals: the focused window and its document.
+    define(win, 'activeWindow', win);
+    define(win, 'activeDocument', doc);
 }

@@ -2,7 +2,7 @@
  * Unit tests for the `processYouTubeVideo` pipeline in `src/main.ts`.
  *
  * The plugin class is constructed with the mocked Obsidian `Plugin` base and
- * its private `_settings` / `serviceContainer` / `historyService` slots are
+ * its private `settings` / `serviceContainer` / `historyService` slots are
  * injected directly, so each test drives only the pipeline (not `onload`).
  *
  * `onload` is deliberately not exercised: it constructs the real
@@ -198,7 +198,7 @@ function makePlugin(
     history?: Partial<ProcessingHistoryService>,
 ): YoutubeClipperPlugin {
     const plugin = new YoutubeClipperPlugin({} as never, makeManifest());
-    Object.assign(plugin, { _settings: settings, serviceContainer: container, historyService: history });
+    Object.assign(plugin, { settings: settings, serviceContainer: container, historyService: history });
     return plugin;
 }
 

@@ -6,12 +6,15 @@
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
 import { UserPreferencesService } from '../../../src/services/user-preferences-service';
+import { MockApp } from '../../__mocks__/obsidian';
 
-const KEY = 'yt-clipper-user-preferences';
+/** Preferences live in the vault's slice of localStorage: `<appId>-<key>`. */
+const KEY = 'test-vault-yt-clipper-user-preferences';
 
 describe('UserPreferencesService', () => {
     beforeEach(() => {
         localStorage.removeItem(KEY);
+        UserPreferencesService.useStorage(new MockApp() as never);
     });
 
     it('migrates every legacy format name to its modern equivalent', () => {
@@ -78,5 +81,19 @@ describe('UserPreferencesService', () => {
             multimodal: true,
             autoFallback: true,
         });
+    });
+
+    it('keeps preferences per vault', () => {
+        const vaultA = new MockApp();
+        const vaultB = Object.assign(new MockApp(), { appId: 'other-vault' });
+
+        UserPreferencesService.useStorage(vaultA as never);
+        UserPreferencesService.setPreference('modalTheme', 'grey');
+        UserPreferencesService.useStorage(vaultB as never);
+
+        expect(UserPreferencesService.getPreference('modalTheme')).toBeUndefined();
+        UserPreferencesService.useStorage(vaultA as never);
+        expect(UserPreferencesService.getPreference('modalTheme')).toBe('grey');
+        localStorage.removeItem('other-vault-yt-clipper-user-preferences');
     });
 });

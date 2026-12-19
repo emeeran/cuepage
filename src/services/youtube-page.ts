@@ -342,10 +342,10 @@ export class RequestTimedOutError extends Error {
  * oEmbed fetch races the same deadline.
  */
 export async function withTimeout<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
     let onAbort: (() => void) | undefined;
     const deadline = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new RequestTimedOutError(ms)), ms);
+        timer = window.setTimeout(() => reject(new RequestTimedOutError(ms)), ms);
         if (signal) {
             if (signal.aborted) {
                 reject(new RequestAbortedError());
@@ -361,7 +361,7 @@ export async function withTimeout<T>(promise: Promise<T>, ms: number, signal?: A
     try {
         return await Promise.race([promise, deadline]);
     } finally {
-        if (timer) clearTimeout(timer);
+        if (timer) window.clearTimeout(timer);
         if (onAbort) signal?.removeEventListener('abort', onAbort);
     }
 }

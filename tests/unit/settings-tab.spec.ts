@@ -9,7 +9,9 @@
 
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import { YouTubeSettingsTab } from '../../src/settings-tab';
-import { MockApp, getNoticeMessages, resetNoticeCalls } from '../__mocks__/obsidian';
+import { MockApp, getNoticeMessages, requireApiVersion, resetNoticeCalls } from '../__mocks__/obsidian';
+
+const requireApiVersionMock = requireApiVersion as jest.Mock<(version: string) => boolean>;
 import { MESSAGES } from '../../src/constants/messages';
 import type { YouTubePluginSettings } from '../../src/types';
 import { logger } from '../../src/services/logger';
@@ -302,6 +304,23 @@ describe('settings tab — generation and output settings', () => {
         typeInto(sliders[1] as HTMLInputElement, '0.7', 'change');
         await flush();
         expect(m.lastSaved()?.defaultTemperature).toBeCloseTo(0.7);
+    });
+
+    it('labels slider values itself only before Obsidian 1.16, which shows them inline', async () => {
+        expect(mount(ready()).el.querySelector('.ytc-slider-value')).toBeNull();
+
+        requireApiVersionMock.mockReturnValue(false);
+        try {
+            const m = mount(ready());
+            const label = m.el.querySelector('.ytc-slider-value');
+            expect(label?.textContent).toBe(String(ready().defaultMaxTokens));
+
+            typeInto(m.el.querySelector('input[type="range"]') as HTMLInputElement, '2048', 'change');
+            await flush();
+            expect(label?.textContent).toBe('2048');
+        } finally {
+            requireApiVersionMock.mockReturnValue(true);
+        }
     });
 
     it('saves the performance mode', async () => {

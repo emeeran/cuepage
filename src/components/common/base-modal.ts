@@ -90,7 +90,7 @@ export abstract class BaseModal extends Modal {
      * useful when the modal is opened from inside another modal.
      */
     protected forceVisible(): void {
-        setTimeout(() => {
+        window.setTimeout(() => {
             DOMUtils.setupModalStyling(this.modalEl);
         }, TIMEOUTS.REPAINT_DELAY);
     }

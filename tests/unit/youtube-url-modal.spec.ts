@@ -194,7 +194,7 @@ describe('YouTubeUrlModal — theme', () => {
     });
 
     it('falls back to Auto when the stored theme is not one it knows', () => {
-        localStorage.setItem('yt-clipper-user-preferences', JSON.stringify({ modalTheme: 'neon' }));
+        localStorage.setItem('test-vault-yt-clipper-user-preferences', JSON.stringify({ modalTheme: 'neon' }));
         document.body.classList.add('theme-dark');
         const h = openModal();
         expect(themeSelect(h).value).toBe('auto');

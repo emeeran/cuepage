@@ -612,7 +612,7 @@ describe('Tier 0 — withPluginDataLock serializes plugin-data writes', () => {
     }
 
     it('saveSettings does not revert processing history added after plugin load', async () => {
-        // `_settings` carries the data.json snapshot taken at load time — if
+        // `settings` carries the data.json snapshot taken at load time — if
         // saveSettings wrote it verbatim, every settings save would roll the
         // history back to that snapshot and silently defeat duplicate warnings.
         const historyAtLoad = [{ videoId: 'aaaaaaaaaaa' }];
@@ -622,7 +622,7 @@ describe('Tier 0 — withPluginDataLock serializes plugin-data writes', () => {
         };
         const plugin = new YoutubeClipperPlugin({} as never, { version: 'test' } as PluginManifest);
         Object.assign(plugin, {
-            _settings: {
+            settings: {
                 outputPath: 'Old/Path',
                 'ytc-processing-history': historyAtLoad,
             } as unknown as YouTubePluginSettings,
@@ -637,7 +637,7 @@ describe('Tier 0 — withPluginDataLock serializes plugin-data writes', () => {
         store['ytc-processing-history'] = [...historyAtLoad, { videoId: 'bbbbbbbbbbb' }];
 
         // …then a plain settings change is saved.
-        (plugin as unknown as { _settings: Record<string, unknown> })._settings['outputPath'] = 'New/Path';
+        (plugin as unknown as { settings: Record<string, unknown> }).settings['outputPath'] = 'New/Path';
         await (plugin as unknown as { saveSettings(): Promise<void> }).saveSettings();
 
         expect(store['outputPath']).toBe('New/Path');
