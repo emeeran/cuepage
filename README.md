@@ -6,6 +6,8 @@ Paste a YouTube URL (or several), pick an output format and an AI provider, and 
 fetches the video's transcript + metadata, asks the model to analyze it, and saves a polished
 Markdown note — frontmatter, embedded player, and all — into your vault.
 
+![YouTube to Note: paste a link, pick a format, and get a structured note](https://raw.githubusercontent.com/emeeran/youtube-to-note/main/assets/demo.gif)
+
 📖 **New to the plugin? The [user manual](USER_MANUAL.md) walks through every screen,
 setting and troubleshooting case.**
 
