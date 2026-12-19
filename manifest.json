@@ -2,7 +2,7 @@
     "id": "youtube-to-note",
     "name": "YouTube to Note",
     "version": "2.3.0",
-    "minAppVersion": "0.16.0",
+    "minAppVersion": "1.8.7",
     "description": "Turn YouTube videos into structured notes from their transcripts, using the AI provider you choose.",
     "author": "Meeran E Mandhini",
     "authorUrl": "https://github.com/emeeran",

@@ -202,24 +202,45 @@ export class YouTubeVideoService {
             return cached;
         }
 
-        let oembedError: unknown;
+        const oembed = await this.tryOembed(videoId, signal);
+        if ('metadata' in oembed) {
+            this.cache?.set(cacheKey, oembed.metadata, this.metadataTTL);
+            return oembed.metadata;
+        }
+
+        const scraped = await this.tryScrape(videoId, signal);
+        if (scraped) {
+            this.cache?.set(cacheKey, scraped, this.metadataTTL);
+            return scraped;
+        }
+
+        // Both paths failed — surface the more descriptive of the two errors.
+        throw oembed.error instanceof Error ? oembed.error : new Error(MESSAGES.ERRORS.NETWORK_ERROR);
+    }
+
+    /** The oEmbed path; any failure but a cancellation is returned (and logged) so the caller can fall back. */
+    private async tryOembed(
+        videoId: string,
+        signal?: AbortSignal,
+    ): Promise<{ metadata: VideoMetadata } | { error: unknown }> {
         try {
-            const metadata = await this.fetchOembedMetadata(videoId, signal);
-            this.cache?.set(cacheKey, metadata, this.metadataTTL);
-            return metadata;
+            return { metadata: await this.fetchOembedMetadata(videoId, signal) };
         } catch (error) {
             if (error instanceof RequestAbortedError) throw error;
-            oembedError = error;
             logger.warn('oEmbed metadata failed — falling back to the watch-page scrape', 'VideoData', {
                 videoId,
                 error: error instanceof Error ? error.message : String(error),
             });
+            return { error };
         }
+    }
 
+    /** The watch-page fallback: metadata when the scrape found anything usable, otherwise null. */
+    private async tryScrape(videoId: string, signal?: AbortSignal): Promise<VideoMetadata | null> {
         try {
             const pageData = await this.scrapeAdditionalMetadata(videoId, signal);
             if (pageData.description ?? pageData.duration ?? pageData.publishedAt ?? pageData.title) {
-                const metadata = {
+                return {
                     title: pageData.title ?? `YouTube Video (${videoId})`,
                     description: pageData.description,
                     duration: pageData.duration,
@@ -229,8 +250,6 @@ export class YouTubeVideoService {
                     channelName: pageData.channelName,
                     publishedAt: pageData.publishedAt,
                 };
-                this.cache?.set(cacheKey, metadata, this.metadataTTL);
-                return metadata;
             }
             logger.warn('Watch-page scrape returned no usable metadata', 'VideoData', { videoId });
         } catch (error) {
@@ -240,9 +259,7 @@ export class YouTubeVideoService {
                 error: error instanceof Error ? error.message : String(error),
             });
         }
-
-        // Both paths failed — surface the more descriptive of the two errors.
-        throw oembedError instanceof Error ? oembedError : new Error(MESSAGES.ERRORS.NETWORK_ERROR);
+        return null;
     }
 
     /**

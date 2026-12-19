@@ -32,7 +32,7 @@ export interface UrlHandlerConfig {
 
 export class UrlHandler {
     private handledTempFiles: Set<string> = new Set();
-    private pendingUrls: Map<string, NodeJS.Timeout> = new Map();
+    private pendingUrls: Map<string, number> = new Map();
 
     constructor(
         private app: App,
@@ -69,28 +69,7 @@ export class UrlHandler {
                 return true;
             }
 
-            // 3. Content is ONLY a YouTube URL and file is very new/small AND NOT in output path
-            const trimmedContent = content.trim();
-            const lines = trimmedContent.split('\n').filter(line => line.trim().length > 0);
-            const firstLine = lines[0] ?? '';
-            const isUrlOnly = lines.length === 1 && ValidationUtils.isValidYouTubeUrl(firstLine);
-
-            if (isUrlOnly && content.length < 200) {
-                const fileAge = Date.now() - file.stat.ctime;
-                const isInOutputPath = file.path.includes(this.settings.outputPath);
-
-                if (fileAge < this.config.tempFileAgeThreshold && !isInOutputPath) {
-                    logger.debug('File identified as temp file via content analysis', 'UrlHandler', {
-                        filePath: file.path,
-                        fileAge,
-                        isInOutputPath,
-                        contentLength: content.length,
-                    });
-                    return true;
-                }
-            }
-
-            return false;
+            return this.isFreshUrlOnlyFile(file, content);
         } catch (error) {
             logger.error('Error checking if file is temp file', 'UrlHandler', {
                 filePath: file.path,
@@ -98,6 +77,31 @@ export class UrlHandler {
             });
             return false;
         }
+    }
+
+    /**
+     * Content is ONLY a YouTube URL and the file is very new/small AND NOT in the output path.
+     */
+    private isFreshUrlOnlyFile(file: TFile, content: string): boolean {
+        const lines = content
+            .trim()
+            .split('\n')
+            .filter(line => line.trim().length > 0);
+        const firstLine = lines[0] ?? '';
+        const isUrlOnly = lines.length === 1 && ValidationUtils.isValidYouTubeUrl(firstLine);
+        if (!isUrlOnly || content.length >= 200) return false;
+
+        const fileAge = Date.now() - file.stat.ctime;
+        const isInOutputPath = file.path.includes(this.settings.outputPath);
+        if (fileAge >= this.config.tempFileAgeThreshold || isInOutputPath) return false;
+
+        logger.debug('File identified as temp file via content analysis', 'UrlHandler', {
+            filePath: file.path,
+            fileAge,
+            isInOutputPath,
+            contentLength: content.length,
+        });
+        return true;
     }
 
     /**
@@ -157,7 +161,7 @@ export class UrlHandler {
 
         if (this.pendingUrls.has(result.url)) {
             logger.debug('Cancelling pending handler for URL', 'UrlHandler', { url: result.url });
-            clearTimeout(this.pendingUrls.get(result.url));
+            window.clearTimeout(this.pendingUrls.get(result.url));
         }
 
         // Mark as handled immediately to prevent duplicates
@@ -167,7 +171,7 @@ export class UrlHandler {
         }
 
         // Debounce to handle rapid-fire events
-        const timeout = setTimeout(() => {
+        const timeout = window.setTimeout(() => {
             logger.info('Processing URL after debounce', 'UrlHandler', { url: result.url });
             this.onUrlDetected(result);
             this.pendingUrls.delete(result.url);
@@ -387,7 +391,7 @@ export class UrlHandler {
      * Clear all handled URLs and pending operations
      */
     public clear(): void {
-        this.pendingUrls.forEach(timeout => clearTimeout(timeout));
+        this.pendingUrls.forEach(timeout => window.clearTimeout(timeout));
         this.pendingUrls.clear();
 
         this.handledTempFiles.clear();

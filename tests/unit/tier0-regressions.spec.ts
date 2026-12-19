@@ -259,15 +259,21 @@ describe('Tier 0 — templates escape hostile titles', () => {
 
     it('keeps a hostile title on a single, valid YAML line', () => {
         const title = 'He said: "hi": ok';
-        const frontmatter = generateFrontmatter(
+        const frontmatter = generateFrontmatter({
             title,
-            VIDEO_URL,
-            VIDEO_ID,
-            'executive-summary',
-            'Google Gemini',
-            'gemini-2.0-flash',
-            { title, description: '', channelName: 'Chan: "the sequel"', duration: 91, publishedAt: '2024-01-01' },
-        );
+            source: VIDEO_URL,
+            videoId: VIDEO_ID,
+            format: 'executive-summary',
+            provider: 'Google Gemini',
+            model: 'gemini-2.0-flash',
+            videoData: {
+                title,
+                description: '',
+                channelName: 'Chan: "the sequel"',
+                duration: 91,
+                publishedAt: '2024-01-01',
+            },
+        });
 
         const parsed = parseFrontmatter(frontmatter);
         expect(parsed.title).toBe(title);
@@ -291,14 +297,14 @@ describe('Tier 0 — templates escape hostile titles', () => {
 
     it('does not let a multi-line title forge extra frontmatter keys', () => {
         const title = 'Real Title\ninjected_key: pwned\n---';
-        const frontmatter = generateFrontmatter(
+        const frontmatter = generateFrontmatter({
             title,
-            VIDEO_URL,
-            VIDEO_ID,
-            'article',
-            'Groq',
-            'llama-3.3-70b-versatile',
-        );
+            source: VIDEO_URL,
+            videoId: VIDEO_ID,
+            format: 'article',
+            provider: 'Groq',
+            model: 'llama-3.3-70b-versatile',
+        });
 
         const parsed = parseFrontmatter(frontmatter);
         expect(parsed.title).toBe('Real Title\ninjected_key: pwned\n---');
@@ -362,9 +368,7 @@ describe('Tier 0 — templates escape hostile titles', () => {
             'Groq',
             'llama-3.3-70b-versatile',
             'executive-summary',
-            videoData,
-            VIDEO_URL,
-            segments,
+            { videoData, videoUrl: VIDEO_URL, segments },
         );
 
         const parsed = parseFrontmatter(note);
@@ -402,7 +406,10 @@ describe('Prompt assembly regressions', () => {
             'Body text survives.',
         ].join('\n');
 
-        const note = service.processAIResponse(hostile, 'Groq', 'test-model', 'quick-notes', metaData, VIDEO_URL);
+        const note = service.processAIResponse(hostile, 'Groq', 'test-model', 'quick-notes', {
+            videoData: metaData,
+            videoUrl: VIDEO_URL,
+        });
 
         expect(note).not.toContain('<script');
         expect(note).not.toContain('evil.example');
@@ -417,8 +424,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
 
         // Real frontmatter + embed go in front of the rule…
@@ -437,8 +443,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
 
         expect(note.startsWith('---\n')).toBe(true);
@@ -455,8 +460,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
         expect(lowercase.match(/^##\s*resources\b/gim)).toHaveLength(1);
         expect(lowercase).not.toContain('- Video URL:');
@@ -467,8 +471,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
         expect(citations).not.toContain('- Video URL:');
     });
@@ -481,8 +484,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
         expect(leading.match(/^##\s*source\b/gim)).toHaveLength(1);
         expect(leading).toContain('My own attribution');
@@ -493,8 +495,7 @@ describe('Prompt assembly regressions', () => {
             'Groq',
             'llama-3.3-70v',
             'quick-notes',
-            metaData,
-            VIDEO_URL,
+            { videoData: metaData, videoUrl: VIDEO_URL },
         );
         expect(lowercase.match(/^##\s*source\b/gim)).toHaveLength(1);
         expect(lowercase).toContain('Model attribution');
@@ -502,25 +503,17 @@ describe('Prompt assembly regressions', () => {
     });
 
     it('flattens a remote-controlled thumbnail URL and skips it when nothing is left', () => {
-        const hostile = service.processAIResponse(
-            'Body text',
-            'Groq',
-            'llama-3.3-70v',
-            'article',
-            { ...metaData, thumbnail: 'https://img.example/a.jpg\nInjected alt' },
-            VIDEO_URL,
-        );
+        const hostile = service.processAIResponse('Body text', 'Groq', 'llama-3.3-70v', 'article', {
+            videoData: { ...metaData, thumbnail: 'https://img.example/a.jpg\nInjected alt' },
+            videoUrl: VIDEO_URL,
+        });
         expect(hostile).toContain('![Video Thumbnail](https://img.example/a.jpg Injected alt)');
         expect(hostile).not.toContain('a.jpg\nInjected alt');
 
-        const empty = service.processAIResponse(
-            'Body text',
-            'Groq',
-            'llama-3.3-70v',
-            'article',
-            { ...metaData, thumbnail: '  \n\t ' },
-            VIDEO_URL,
-        );
+        const empty = service.processAIResponse('Body text', 'Groq', 'llama-3.3-70v', 'article', {
+            videoData: { ...metaData, thumbnail: '  \n\t ' },
+            videoUrl: VIDEO_URL,
+        });
         expect(empty).not.toContain('![Video Thumbnail]');
     });
 
@@ -612,7 +605,7 @@ describe('Tier 0 — withPluginDataLock serializes plugin-data writes', () => {
     }
 
     it('saveSettings does not revert processing history added after plugin load', async () => {
-        // `_settings` carries the data.json snapshot taken at load time — if
+        // `settings` carries the data.json snapshot taken at load time — if
         // saveSettings wrote it verbatim, every settings save would roll the
         // history back to that snapshot and silently defeat duplicate warnings.
         const historyAtLoad = [{ videoId: 'aaaaaaaaaaa' }];
@@ -622,7 +615,7 @@ describe('Tier 0 — withPluginDataLock serializes plugin-data writes', () => {
         };
         const plugin = new YoutubeClipperPlugin({} as never, { version: 'test' } as PluginManifest);
         Object.assign(plugin, {
-            _settings: {
+            settings: {
                 outputPath: 'Old/Path',
                 'ytc-processing-history': historyAtLoad,
             } as unknown as YouTubePluginSettings,
@@ -637,7 +630,7 @@ describe('Tier 0 — withPluginDataLock serializes plugin-data writes', () => {
         store['ytc-processing-history'] = [...historyAtLoad, { videoId: 'bbbbbbbbbbb' }];
 
         // …then a plain settings change is saved.
-        (plugin as unknown as { _settings: Record<string, unknown> })._settings['outputPath'] = 'New/Path';
+        (plugin as unknown as { settings: Record<string, unknown> }).settings['outputPath'] = 'New/Path';
         await (plugin as unknown as { saveSettings(): Promise<void> }).saveSettings();
 
         expect(store['outputPath']).toBe('New/Path');

@@ -127,7 +127,9 @@ export class SecureConfigService {
      * (field names + timestamps, never key material). Nothing reads it any more.
      * Idempotent; a storage error is logged, never thrown.
      */
-    static removeLegacyKeyMetadata(storage: Pick<Storage, 'removeItem'> = localStorage): void {
+    // Older versions wrote this entry to the browser-wide localStorage, not the vault's
+    // slice (`App#saveLocalStorage`), so it has to be removed from there.
+    static removeLegacyKeyMetadata(storage: Pick<Storage, 'removeItem'> = window.localStorage): void {
         try {
             storage.removeItem(LEGACY_KEY_METADATA_STORAGE_KEY);
         } catch (error) {

@@ -100,7 +100,7 @@ export class ConfirmationModal extends BaseModal {
      */
     private focusConfirmButton(): void {
         if (this.confirmButton) {
-            setTimeout(() => {
+            window.setTimeout(() => {
                 this.confirmButton?.focus();
             }, 50);
         }

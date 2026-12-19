@@ -15,6 +15,7 @@ import {
     ProgressUpdate,
 } from '../../../types';
 export type { ModalTheme, ModalThemeChoice };
+import { PROVIDER_MODEL_OPTIONS } from '../../../ai/api';
 import { ValidationUtils } from '../../../validation';
 
 // ── Progress checklist ───────────────────────────────────────────────────────
@@ -247,7 +248,7 @@ export function formatRetryLabel(failedCount: number): string {
 
 /** The theme Obsidian is showing: it marks `<body>` with `theme-dark` / `theme-light`. */
 export function obsidianTheme(
-    body: HTMLElement | null = typeof document === 'undefined' ? null : document.body,
+    body: HTMLElement | null = typeof document === 'undefined' ? null : activeDocument.body,
 ): ModalTheme {
     return body?.classList.contains('theme-dark') ? 'dark' : 'light';
 }
@@ -277,13 +278,15 @@ export function resolveTheme(choice: ModalThemeChoice, body?: HTMLElement | null
 // ── Keyboard + timing helpers ────────────────────────────────────────────────
 
 /** True when the user has text selected — Mod+C must copy that, not our note path. */
-export function hasTextSelection(doc: Document = document): boolean {
+export function hasTextSelection(doc: Document = activeDocument): boolean {
     // window.getSelection() does not report selections inside form fields in
     // Chromium — check the active element too, or Ctrl+C in the instructions
     // box would copy the note path instead of the user's text.
     const active = doc.activeElement;
-    if (active?.instanceOf(HTMLInputElement) || active?.instanceOf(HTMLTextAreaElement)) {
-        return active.selectionStart !== active.selectionEnd;
+    // Matched by tag rather than `instanceof`, which misses elements of a popout window before Obsidian 1.16.
+    if (active?.tagName === 'INPUT' || active?.tagName === 'TEXTAREA') {
+        const field = active as HTMLInputElement | HTMLTextAreaElement;
+        return field.selectionStart !== field.selectionEnd;
     }
     const selection = doc.getSelection?.()?.toString() ?? '';
     return selection.trim().length > 0;
@@ -338,3 +341,29 @@ export const FORMAT_ORDER: readonly OutputFormat[] = [
     'article',
     'complete-transcription',
 ];
+
+/** The model names to offer for `provider`, and where they came from. */
+export interface ModelList {
+    models: string[];
+    /** ' (live)' for a fetched list, ' (cached)' for the built-in catalog, '' when there is none. */
+    sourceInfo: string;
+}
+
+/**
+ * Choose the model list for a provider: a fetched ("live") list wins, then the
+ * built-in catalog, otherwise nothing. Kept DOM-free so the choice is testable.
+ */
+export function resolveModelList(modelOptionsMap: Record<string, string[]> | undefined, provider: string): ModelList {
+    const live = modelOptionsMap?.[provider];
+    if (live) return { models: live, sourceInfo: ' (live)' };
+
+    const catalog = PROVIDER_MODEL_OPTIONS[provider];
+    if (!catalog) return { models: [], sourceInfo: '' };
+    return { models: catalog.map(m => (typeof m === 'string' ? m : m.name)), sourceInfo: ' (cached)' };
+}
+
+/** Keep the user's model when the list still has it; otherwise fall back to the first entry. */
+export function pickModel(models: string[], selected: string | undefined): string {
+    if (selected && models.includes(selected)) return selected;
+    return models[0] ?? '';
+}

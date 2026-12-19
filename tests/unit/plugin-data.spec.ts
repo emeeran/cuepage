@@ -30,7 +30,7 @@ interface PluginInternals {
     saveSettings(): Promise<void>;
     handleClipboardUrl(): Promise<void>;
     safeShowUrlModal(initialUrl?: string): Promise<void>;
-    _settings: Record<string, unknown>;
+    settings: Record<string, unknown>;
     urlHandler?: { handleClipboardUrl(): Promise<boolean> };
     setData(data: Record<string, unknown>): void;
     loadData(): Promise<Record<string, unknown> | null>;
@@ -132,8 +132,8 @@ describe('settings vs. processing history in data.json', () => {
 
         await plugin.loadSettings();
 
-        expect(plugin._settings.outputPath).toBe('Notes');
-        expect(plugin._settings).not.toHaveProperty(PROCESSING_HISTORY_KEY);
+        expect(plugin.settings.outputPath).toBe('Notes');
+        expect(plugin.settings).not.toHaveProperty(PROCESSING_HISTORY_KEY);
     });
 
     it('does not erase history written after settings were loaded', async () => {
@@ -146,7 +146,7 @@ describe('settings vs. processing history in data.json', () => {
         await history.add(entry('new'));
 
         // …then any settings change is saved (e.g. the modal persisting a model).
-        plugin._settings.outputPath = 'Elsewhere';
+        plugin.settings.outputPath = 'Elsewhere';
         await plugin.saveSettings();
 
         const data = await plugin.loadData();

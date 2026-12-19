@@ -67,16 +67,6 @@ function stubAbortedFetch(): FetchMock {
     return fetchMock;
 }
 
-/** A fetch that fails with AbortError whenever it is handed an already-aborted signal. */
-function abortAwareHandler(body: unknown) {
-    return (_url: string, init: RequestInit): Response => {
-        if ((init.signal as AbortSignal | undefined)?.aborted) {
-            throw Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' });
-        }
-        return jsonResponse(200, body);
-    };
-}
-
 describe.each([
     ['Gemini', () => new GeminiProvider(KEY), API_ENDPOINTS.GEMINI_BASE, GEMINI_BODY],
     ['Groq', () => new GroqProvider(KEY), API_ENDPOINTS.GROQ, OPENAI_BODY],
@@ -103,30 +93,43 @@ describe.each([
         expect(Object.values(headers).join(' ')).toContain(KEY);
     });
 
-    it('reaches fetch with the caller-supplied abort signal, which rejects the request', async () => {
-        fetchMock = stubFetch(abortAwareHandler(body));
+    it('rejects at once, without sending anything, when the caller already cancelled', async () => {
         const controller = new AbortController();
         controller.abort();
         const options: AIRequestOptions = { signal: controller.signal };
 
-        await expect(makeProvider().process(PROMPT, options)).rejects.toThrow(/aborted/i);
-
-        const { init } = lastCall(fetchMock);
-        expect((init.signal as AbortSignal | undefined)?.aborted).toBe(true);
+        await expect(makeProvider().process(PROMPT, options)).rejects.toThrow(/abort|cancel/i);
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('keeps the caller in control of cancellation and adds a timeout of its own', async () => {
+    it('rejects a cancel mid-request without waiting for the response', async () => {
+        // `requestUrl` takes no signal: the request is raced, so a provider that
+        // never answers must not hold the run once the caller cancels.
+        fetchMock = stubFetch(() => {
+            throw new Error('unreachable');
+        });
+        fetchMock.mockImplementation(() => new Promise(() => undefined));
         const controller = new AbortController();
-        await makeProvider().process(PROMPT, { signal: controller.signal });
 
-        const signal = lastCall(fetchMock).init.signal as AbortSignal | undefined;
-        expect(signal).toBeDefined();
-        expect(signal?.aborted).toBe(false);
-
+        const pending = makeProvider().process(PROMPT, { signal: controller.signal });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(fetchMock).toHaveBeenCalledTimes(1);
         controller.abort();
-        // A combined signal (`AbortSignal.any`) forwards the caller's abort; on a
-        // runtime without one the caller's signal is used directly.
-        expect(signal?.aborted).toBe(true);
+
+        await expect(pending).rejects.toThrow(/abort|cancel/i);
+    });
+
+    it('times out a provider that never answers', async () => {
+        jest.useFakeTimers();
+        try {
+            fetchMock.mockImplementation(() => new Promise(() => undefined));
+            const pending = makeProvider().process(PROMPT);
+            const settled = expect(pending).rejects.toThrow(/timed out after/i);
+            await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+            await settled;
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     it('rejects with a readable error when the endpoint fails', async () => {
@@ -345,15 +348,18 @@ describe('GeminiProvider', () => {
 
         it('gives up before retrying when the caller already aborted', async () => {
             const controller = new AbortController();
-            fetchMock = stubFetch(url => {
-                void url;
+            fetchMock = stubFetch(() => jsonResponse(400, TOKEN_OVERFLOW));
+            // Cancel once the 400 has arrived — while its body is read, before any retry.
+            const provider = new GeminiProvider(KEY) as unknown as { safeJsonParse: (response: unknown) => unknown };
+            const parse = provider.safeJsonParse.bind(provider);
+            jest.spyOn(provider, 'safeJsonParse').mockImplementation(response => {
                 controller.abort();
-                return jsonResponse(400, TOKEN_OVERFLOW);
+                return parse(response);
             });
 
-            await expect(new GeminiProvider(KEY).process(VIDEO_PROMPT, { signal: controller.signal })).rejects.toThrow(
-                /cancelled/i,
-            );
+            await expect(
+                (provider as unknown as GeminiProvider).process(VIDEO_PROMPT, { signal: controller.signal }),
+            ).rejects.toThrow(/cancelled/i);
             expect(fetchMock).toHaveBeenCalledTimes(1);
         });
 
@@ -570,13 +576,22 @@ describe('provider model lists', () => {
         await expect(new GroqProvider(KEY).listModels()).rejects.toThrow(
             'Groq models request failed: timed out after 15000ms',
         );
-        // Every auxiliary request runs under a timeout signal on EVERY runtime:
-        // `AbortSignal.timeout` where available, a fallback timer where not.
-        // (jsdom implements neither, so it is exactly the environment that
-        // exercises the fallback — the old behavior left the request with no
-        // signal at all there, i.e. silently unbounded.)
-        for (const call of fetchMock.mock.calls) {
-            expect(call[1]?.signal).toBeDefined();
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('bounds a model-list request that never answers', async () => {
+        // Every auxiliary request runs under a timeout on EVERY runtime:
+        // `AbortSignal.timeout` where available, a fallback timer where not
+        // (jsdom has no `AbortSignal.timeout`, so this exercises the fallback).
+        jest.useFakeTimers();
+        try {
+            stubFetch().mockImplementation(() => new Promise(() => undefined));
+            const pending = new GroqProvider(KEY).listModels();
+            const settled = expect(pending).rejects.toThrow('Groq models request failed: timed out after 15000ms');
+            await jest.advanceTimersByTimeAsync(15000);
+            await settled;
+        } finally {
+            jest.useRealTimers();
         }
     });
 
@@ -620,7 +635,7 @@ describe.each([
     });
 
     it('leaves a caller cancellation untouched', async () => {
-        fetchMock = stubFetch(abortAwareHandler(body));
+        fetchMock = stubFetch(() => jsonResponse(200, body));
         const controller = new AbortController();
         controller.abort();
 

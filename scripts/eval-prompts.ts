@@ -162,15 +162,11 @@ const main = async (): Promise<void> => {
             writeFileSync(join(outDir, `${format}.raw.md`), raw);
             writeFileSync(
                 join(outDir, `${format}.note.md`),
-                promptService.processAIResponse(
-                    raw,
-                    provider.name,
-                    provider.model,
-                    format,
-                    fixture.videoData,
-                    fixture.videoUrl,
-                    fixture.segments,
-                ),
+                promptService.processAIResponse(raw, provider.name, provider.model, format, {
+                    videoData: fixture.videoData,
+                    videoUrl: fixture.videoUrl,
+                    segments: fixture.segments,
+                }),
             );
             result.check = checkNoteStructure(raw, format);
             const { problems, warnings, wordCount } = result.check;

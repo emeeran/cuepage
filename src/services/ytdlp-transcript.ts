@@ -76,6 +76,55 @@ function disabledOutcome(reason: string): TranscriptOutcome {
     return { ok: false, reason: 'unknown', message: reason };
 }
 
+/** What every attempt of one fallback run shares. */
+interface AttemptContext {
+    binary: string;
+    videoId: string;
+    lang: string;
+    cookiesBrowser: string | undefined;
+    signal: AbortSignal | undefined;
+}
+
+/**
+ * The user-facing reason an attempt produced nothing. A 429 is a transient
+ * per-IP throttle — the raw code reads like a permanent wall, so tell the
+ * user the remedy: wait, or go authenticated via the cookies setting, which
+ * sidesteps it.
+ */
+function describeFailure(download: { runFailed: boolean; stderrTail: string }, cookiesBrowser?: string): string {
+    let message = download.runFailed
+        ? `yt-dlp could not download subtitles for this video${download.stderrTail ? ` — ${download.stderrTail}` : ''}`
+        : 'yt-dlp produced no subtitle file for this video';
+    if (message.includes('429')) {
+        message += cookiesBrowser
+            ? ' — YouTube is rate-limiting this network; wait a minute, then hit Retry.'
+            : ' — YouTube is rate-limiting this network. Wait a minute and retry, or set "yt-dlp cookies browser" in settings to your browser for a lasting fix.';
+    }
+    return message;
+}
+
+/** Binary, language and cookie browser for a run, with their defaults applied. */
+function resolveRunOptions(
+    settings: YtDlpSettings,
+    language?: string,
+): { binary: string; lang: string; cookiesBrowser: string | undefined } {
+    return {
+        binary: settings.ytDlpPath?.trim() ?? 'yt-dlp',
+        // `??` would keep an empty string — only a non-blank language counts.
+        lang: language && language.trim().length > 0 ? language : 'en',
+        cookiesBrowser: settings.ytDlpCookiesFromBrowser?.trim(),
+    };
+}
+
+/** Sort key for downloaded subtitle files: a manual track in the requested language, then any json3, then any vtt. */
+function subtitleScore(name: string, lang: string): number {
+    const lower = name.toLowerCase();
+    if (lower.includes(`.${lang}.`) && lower.endsWith('.json3')) return 0;
+    if (lower.endsWith('.json3')) return 1;
+    if (lower.endsWith('.vtt')) return 2;
+    return 9;
+}
+
 export class YtDlpTranscriptService {
     constructor(private readonly getSettings: () => YtDlpSettings) {}
 
@@ -85,26 +134,53 @@ export class YtDlpTranscriptService {
      * the caller's own failure is already reported by then.
      */
     async fetchTranscriptOutcome(videoId: string, language?: string, signal?: AbortSignal): Promise<TranscriptOutcome> {
+        const gate = this.checkEnabled(videoId, signal);
+        if (!('settings' in gate)) return gate.outcome;
+        const { settings } = gate;
+        const { binary, lang, cookiesBrowser } = resolveRunOptions(settings, language);
+        const attempts = await this.buildAttempts(videoId, lang, cookiesBrowser);
+
+        if (!(await this.isBinaryRunnable(binary, signal))) {
+            return disabledOutcome(`yt-dlp binary not runnable at "${binary}"`);
+        }
+
+        const context: AttemptContext = { binary, videoId, lang, cookiesBrowser, signal };
+        let lastError: string | undefined;
+        for (const [index, args] of attempts.entries()) {
+            // A beat between attempts: the first one often ends in a wall of
+            // 429s, and an immediate retry hits the same throttle.
+            if (index > 0) await this.pauseBetweenAttempts(signal);
+            const attempt = await this.runAttempt(context, args);
+            if (attempt.transcript) return { ok: true, transcript: attempt.transcript };
+            lastError = attempt.error;
+            if (signal?.aborted) throw new RequestAbortedError();
+        }
+        return disabledOutcome(lastError ?? 'yt-dlp produced no subtitle file for this video');
+    }
+
+    /** Cheap preconditions; yields the settings to proceed with, or the outcome to return. */
+    private checkEnabled(
+        videoId: string,
+        signal?: AbortSignal,
+    ): { settings: YtDlpSettings } | { outcome: TranscriptOutcome } {
         if (!VIDEO_ID_PATTERN.test(videoId)) {
-            return disabledOutcome('yt-dlp fallback: invalid video id');
+            return { outcome: disabledOutcome('yt-dlp fallback: invalid video id') };
         }
         if (signal?.aborted) throw new RequestAbortedError();
         if (Platform.isMobileApp) {
-            return disabledOutcome('yt-dlp fallback is desktop-only');
+            return { outcome: disabledOutcome('yt-dlp fallback is desktop-only') };
         }
         const settings = this.getSettings();
         if (!settings.enableYtDlpFallback) {
-            return disabledOutcome('yt-dlp fallback is disabled in settings');
+            return { outcome: disabledOutcome('yt-dlp fallback is disabled in settings') };
         }
-        const binary = settings.ytDlpPath?.trim() ?? 'yt-dlp';
+        return { settings };
+    }
 
-        // `??` would keep an empty string — only a non-blank language counts.
-        const lang = language && language.trim().length > 0 ? language : 'en';
+    /** The argv lists for each attempt, in order (the watch URL is appended per run). */
+    private async buildAttempts(videoId: string, lang: string, cookiesBrowser?: string): Promise<string[][]> {
         const { join, tmpdir } = await loadNodeApis();
         const prefix = join(tmpdir(), `ytdlp-${videoId}`);
-        // The watch URL is yt-dlp's positional operand. The id is
-        // pattern-gated above, so this is safe as a single argv entry.
-        const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
         const baseArgs = [
             '--skip-download',
             '--no-warnings',
@@ -124,7 +200,6 @@ export class YtDlpTranscriptService {
         // caption (proof-of-origin) wall — the same wall that killed the
         // native path before this fallback was reached. Off by default; the
         // value is a browser name yt-dlp understands (chrome, firefox, …).
-        const cookiesBrowser = settings.ytDlpCookiesFromBrowser?.trim();
         if (cookiesBrowser) baseArgs.push('--cookies-from-browser', cookiesBrowser);
         // Attempt 1: the preferred language and its `-orig` original (two
         // timedtext requests). Requesting the `lang.*` translation fan instead
@@ -133,74 +208,67 @@ export class YtDlpTranscriptService {
         // non-zero before the wanted file lands. The original language is just
         // as useful anyway: the AI writes the note in the user's language.
         // Attempt 2: ALL tracks, for when the preferred language doesn't exist.
-        const attempts = [[...baseArgs, '--sub-langs', `${lang},${lang}-orig`], baseArgs];
+        return [[...baseArgs, '--sub-langs', `${lang},${lang}-orig`], baseArgs];
+    }
 
-        let available: boolean;
+    /** True when `yt-dlp --version` exits cleanly; a cancelled run still aborts. */
+    private async isBinaryRunnable(binary: string, signal?: AbortSignal): Promise<boolean> {
         try {
-            available = (await this.run(binary, ['--version'], signal)).exitCode === 0;
+            return (await this.run(binary, ['--version'], signal)).exitCode === 0;
         } catch (error) {
             if (signal?.aborted && error instanceof RequestAbortedError) throw error;
             logger.warn('yt-dlp fallback: binary not runnable', 'YtDlp', {
                 binary,
                 error: error instanceof Error ? error.message : String(error),
             });
-            return disabledOutcome(`yt-dlp binary not runnable at "${binary}"`);
+            return false;
         }
-        if (!available) {
-            return disabledOutcome(`yt-dlp binary not runnable at "${binary}"`);
-        }
+    }
 
-        let lastError: string | undefined;
-        for (let index = 0; index < attempts.length; index++) {
-            // A beat between attempts: the first one often ends in a wall of
-            // 429s, and an immediate retry hits the same throttle.
-            if (index > 0) await this.pauseBetweenAttempts(signal);
-            const args = attempts[index]!;
-            let runFailed: boolean;
-            let stderrTail = '';
-            try {
-                const outcome = await this.run(binary, [...args, videoUrl], signal);
-                runFailed = outcome.exitCode !== 0;
-                stderrTail = outcome.stderrTail;
-            } catch (error) {
-                if (signal?.aborted) throw new RequestAbortedError();
-                runFailed = true;
-                logger.warn('yt-dlp fallback: subtitle download failed', 'YtDlp', {
-                    videoId,
-                    error: error instanceof Error ? error.message : String(error),
-                });
-            }
+    /** One yt-dlp run plus a look at what it left on disk: a transcript, or the reason it failed. */
+    private async runAttempt(
+        context: AttemptContext,
+        args: string[],
+    ): Promise<{ transcript?: TranscriptResult; error?: string }> {
+        const { videoId, lang, signal } = context;
+        const download = await this.download(context, args);
 
-            // yt-dlp exits non-zero when ANY requested track fails (a 429 on a
-            // secondary language, say) even though the primary subtitle file
-            // already landed — so inspect what actually hit the disk before
-            // moving on.
-            try {
-                const result = await this.readSubtitles(videoId, lang);
-                if (result) {
-                    return { ok: true, transcript: result };
-                }
-            } catch (error) {
-                if (signal?.aborted) throw new RequestAbortedError();
-                logger.warn('yt-dlp fallback: could not read subtitle output', 'YtDlp', {
-                    videoId,
-                    error: error instanceof Error ? error.message : String(error),
-                });
-            }
-            lastError = runFailed
-                ? `yt-dlp could not download subtitles for this video${stderrTail ? ` — ${stderrTail}` : ''}`
-                : 'yt-dlp produced no subtitle file for this video';
-            // 429 is a transient per-IP throttle — the raw code reads like a
-            // permanent wall, so tell the user the remedy: wait, or go
-            // authenticated via the cookies setting, which sidesteps it.
-            if (lastError.includes('429')) {
-                lastError += cookiesBrowser
-                    ? ' — YouTube is rate-limiting this network; wait a minute, then hit Retry.'
-                    : ' — YouTube is rate-limiting this network. Wait a minute and retry, or set "yt-dlp cookies browser" in settings to your browser for a lasting fix.';
-            }
+        // yt-dlp exits non-zero when ANY requested track fails (a 429 on a
+        // secondary language, say) even though the primary subtitle file
+        // already landed — so inspect what actually hit the disk before
+        // moving on.
+        try {
+            const result = await this.readSubtitles(videoId, lang);
+            if (result) return { transcript: result };
+        } catch (error) {
             if (signal?.aborted) throw new RequestAbortedError();
+            logger.warn('yt-dlp fallback: could not read subtitle output', 'YtDlp', {
+                videoId,
+                error: error instanceof Error ? error.message : String(error),
+            });
         }
-        return disabledOutcome(lastError ?? 'yt-dlp produced no subtitle file for this video');
+        return { error: describeFailure(download, context.cookiesBrowser) };
+    }
+
+    /** Spawn yt-dlp for one attempt; a spawn failure is reported, not thrown (unless cancelled). */
+    private async download(
+        { binary, videoId, signal }: AttemptContext,
+        args: string[],
+    ): Promise<{ runFailed: boolean; stderrTail: string }> {
+        // The watch URL is yt-dlp's positional operand. The id is
+        // pattern-gated by the caller, so this is safe as a single argv entry.
+        const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
+        try {
+            const outcome = await this.run(binary, [...args, videoUrl], signal);
+            return { runFailed: outcome.exitCode !== 0, stderrTail: outcome.stderrTail };
+        } catch (error) {
+            if (signal?.aborted) throw new RequestAbortedError();
+            logger.warn('yt-dlp fallback: subtitle download failed', 'YtDlp', {
+                videoId,
+                error: error instanceof Error ? error.message : String(error),
+            });
+            return { runFailed: true, stderrTail: '' };
+        }
     }
 
     /**
@@ -210,13 +278,13 @@ export class YtDlpTranscriptService {
      */
     private pauseBetweenAttempts(signal?: AbortSignal): Promise<void> {
         return new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(resolve, 2_000);
+            const timer = window.setTimeout(resolve, 2_000);
             const maybeUnref = (timer as unknown as { unref?: () => void }).unref;
             if (typeof maybeUnref === 'function') maybeUnref.call(timer);
             signal?.addEventListener(
                 'abort',
                 () => {
-                    clearTimeout(timer);
+                    window.clearTimeout(timer);
                     reject(new RequestAbortedError());
                 },
                 { once: true },
@@ -247,7 +315,7 @@ export class YtDlpTranscriptService {
             const finish = (fn: () => void) => {
                 if (settled) return;
                 settled = true;
-                clearTimeout(timer);
+                window.clearTimeout(timer);
                 signal?.removeEventListener('abort', onAbort);
                 fn();
             };
@@ -255,7 +323,7 @@ export class YtDlpTranscriptService {
                 child.kill('SIGKILL');
                 finish(() => reject(new RequestAbortedError()));
             };
-            const timer = setTimeout(() => {
+            const timer = window.setTimeout(() => {
                 child.kill('SIGKILL');
                 finish(() => reject(new Error(`yt-dlp timed out after ${YTDLP_TIMEOUT_MS}ms`)));
             }, YTDLP_TIMEOUT_MS);
@@ -276,7 +344,7 @@ export class YtDlpTranscriptService {
 
     /** Find, parse, and clean up the subtitle files the run produced. */
     private async readSubtitles(videoId: string, lang: string): Promise<TranscriptResult | null> {
-        const { join, readdir, readFile, tmpdir, unlink } = await loadNodeApis();
+        const { join, readdir, tmpdir, unlink } = await loadNodeApis();
         const dir = tmpdir();
         // readdir yields bare filenames — match on the name, not the path.
         const filePrefix = `ytdlp-${videoId}.`;
@@ -285,15 +353,29 @@ export class YtDlpTranscriptService {
 
         // Prefer a manual track in the requested language, then any json3,
         // then any vtt — json3 parses losslessly.
-        const score = (name: string): number => {
-            const lower = name.toLowerCase();
-            if (lower.includes(`.${lang}.`) && lower.endsWith('.json3')) return 0;
-            if (lower.endsWith('.json3')) return 1;
-            if (lower.endsWith('.vtt')) return 2;
-            return 9;
-        };
-        produced.sort((a, b) => score(a) - score(b));
+        produced.sort((a, b) => subtitleScore(a, lang) - subtitleScore(b, lang));
 
+        const result = await this.parseProduced(produced, filePrefix, dir, lang);
+
+        // Best-effort cleanup — temp files must never accumulate.
+        for (const name of produced) {
+            try {
+                await unlink(join(dir, name));
+            } catch {
+                // A leaked temp file in the OS tmpdir is harmless.
+            }
+        }
+        return result;
+    }
+
+    /** Parse the produced files in preference order; the first with segments wins, else the last parse. */
+    private async parseProduced(
+        produced: string[],
+        filePrefix: string,
+        dir: string,
+        lang: string,
+    ): Promise<TranscriptResult | null> {
+        const { join, readFile } = await loadNodeApis();
         let result: TranscriptResult | null = null;
         for (const name of produced) {
             const file = join(dir, name);
@@ -312,15 +394,6 @@ export class YtDlpTranscriptService {
                     file,
                     error: error instanceof Error ? error.message : String(error),
                 });
-            }
-        }
-
-        // Best-effort cleanup — temp files must never accumulate.
-        for (const name of produced) {
-            try {
-                await unlink(join(dir, name));
-            } catch {
-                // A leaked temp file in the OS tmpdir is harmless.
             }
         }
         return result;
@@ -368,7 +441,7 @@ export class YtDlpTranscriptService {
             const lines = block.split(/\r?\n/).filter(Boolean);
             const timing = lines.find(line => line.includes('-->'));
             if (!timing) continue;
-            const [startRaw, endRaw] = timing.split('-->').map(part => part.trim().split(/\s+/)[0] ?? '');
+            const [startRaw = '', endRaw = ''] = timing.split('-->').map(part => part.trim().split(/\s+/)[0] ?? '');
             const text = lines
                 .filter(line => line !== timing && !/^\d+$/.test(line))
                 .join(' ')
@@ -376,8 +449,8 @@ export class YtDlpTranscriptService {
                 .replace(/\s+/g, ' ')
                 .trim();
             if (!text) continue;
-            const start = toSeconds(startRaw!);
-            const duration = Math.max(0, toSeconds(endRaw!) - start);
+            const start = toSeconds(startRaw);
+            const duration = Math.max(0, toSeconds(endRaw) - start);
             const previous = segments[segments.length - 1];
             // Auto-generated VTT rolls each cue's text forward — keep only new words.
             if (previous?.text === text) continue;

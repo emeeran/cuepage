@@ -822,7 +822,6 @@
 }
 
 /* Clipboard fallback: must be in the DOM to be selected, never seen */
-.ytc-offscreen-copy { position: fixed !important; opacity: 0 !important; pointer-events: none !important; }
 
 /* ── Settings tab ─────────────────────────────────────────────────────── */
 .ytc-settings-validation {
@@ -885,3 +884,12 @@
     }
 }
 
+
+/* Slider value label — only rendered before Obsidian 1.16, which shows it inline itself. */
+.ytc-slider-value {
+    min-width: 3ch !important;
+    margin-left: 8px !important;
+    color: var(--text-muted) !important;
+    font-variant-numeric: tabular-nums !important;
+    text-align: right !important;
+}

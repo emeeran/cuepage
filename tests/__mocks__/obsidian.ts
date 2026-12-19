@@ -616,6 +616,22 @@ export class MockWorkspace {
 }
 
 export class MockApp {
+    /** Obsidian's per-vault localStorage prefix. */
+    appId = 'test-vault';
+    /** Like Obsidian's: JSON under `<appId>-<key>` in window.localStorage; `null` removes. */
+    loadLocalStorage = jest.fn((key: string): unknown => {
+        const raw = window.localStorage.getItem(`${this.appId}-${key}`);
+        if (raw === null) return null;
+        try {
+            return JSON.parse(raw) as unknown;
+        } catch {
+            return null; // An unparseable entry reads as absent, as in Obsidian.
+        }
+    });
+    saveLocalStorage = jest.fn((key: string, data: unknown): void => {
+        if (data === null || data === undefined) window.localStorage.removeItem(`${this.appId}-${key}`);
+        else window.localStorage.setItem(`${this.appId}-${key}`, JSON.stringify(data));
+    });
     plugins = {
         getPlugin: jest.fn(),
     };
@@ -1429,8 +1445,72 @@ export const Platform = {
     isAndroid: false,
 };
 
-/** Obsidian's `requestUrl` — stubbed per-test. */
-export const requestUrl = jest.fn();
+interface RequestUrlParamLike {
+    url: string;
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    throw?: boolean;
+}
+
+interface FetchLikeResponse {
+    status?: number;
+    ok?: boolean;
+    json?: () => Promise<unknown>;
+    text?: () => Promise<string>;
+    clone?: () => FetchLikeResponse;
+}
+
+/** Obsidian's `requireApiVersion` — the mock is the newest Obsidian unless a test says otherwise. */
+export const requireApiVersion = jest.fn((_version: string): boolean => true);
+
+/**
+ * Obsidian's `requestUrl` — stubbed per-test (`mockReset` / `mockImplementation`).
+ *
+ * By default it runs over the test's `global.fetch`, so specs written against
+ * HTTP-level fakes (the provider clients, which ride `requestUrl` through
+ * `src/services/http.ts`) can keep scripting responses as `fetch` mocks. The
+ * fetch result is read eagerly into `requestUrl`'s shape: `json` is a getter
+ * that throws when the body did not parse, like the real one.
+ */
+export const requestUrl = jest.fn(async (param: RequestUrlParamLike) => {
+    const fetchImpl = (globalThis as { fetch?: (url: string, init: object) => Promise<FetchLikeResponse> }).fetch;
+    if (typeof fetchImpl !== 'function') throw new Error('requestUrl mock: no global.fetch and no per-test stub');
+    const res = await fetchImpl(param.url, { method: param.method, headers: param.headers, body: param.body });
+    const status = res.status ?? (res.ok === false ? 500 : 200);
+    if (param.throw !== false && (status < 200 || status >= 300)) {
+        throw new Error(`Request failed, status ${status}`);
+    }
+    const forText = typeof res.clone === 'function' ? res.clone() : res;
+    let jsonValue: unknown;
+    let jsonError: unknown;
+    try {
+        jsonValue = typeof res.json === 'function' ? await res.json() : undefined;
+    } catch (error) {
+        jsonError = error;
+    }
+    let textValue = '';
+    try {
+        textValue =
+            typeof forText.text === 'function'
+                ? await forText.text()
+                : jsonError === undefined
+                  ? JSON.stringify(jsonValue ?? null)
+                  : '';
+    } catch {
+        // A body that cannot be read as text is reported as empty — the mock's answer, not a failure.
+    }
+    return {
+        status,
+        headers: {},
+        text: textValue,
+        arrayBuffer: new ArrayBuffer(0),
+        get json(): unknown {
+            if (jsonError !== undefined) throw jsonError;
+            return jsonValue;
+        },
+    };
+});
 
 /** Obsidian's path normalizer: forward slashes, no leading/trailing slash. */
 export const normalizePath = (path: string): string => {
@@ -1527,6 +1607,7 @@ const mockObsidian = {
     MockVaultStore,
     Platform,
     requestUrl,
+    requireApiVersion,
     normalizePath,
     addIcon,
     htmlToMarkdown,

@@ -1,4 +1,5 @@
 import { ModalThemeChoice, OutputFormat, PerformanceMode } from '../types';
+import type { App } from 'obsidian';
 import { logger } from './logger';
 
 /**
@@ -45,14 +46,45 @@ function migrateFormatName(oldFormat: string): string | null {
     return migrationMap[oldFormat] ?? null;
 }
 
+/** The two `App` methods the preferences need — Obsidian's per-vault localStorage. */
+type PreferenceStorage = Pick<App, 'loadLocalStorage' | 'saveLocalStorage'>;
+
 /** What localStorage may hold: an older version's format names, or anything a user edited in. */
 type StoredPreferences = Omit<Partial<UserPreferences>, 'formatUsage' | 'lastFormat'> & {
     formatUsage?: Record<string, unknown>;
     lastFormat?: string;
 };
 
+/** The "last used" values a run may record. */
+interface LastUsedSettings {
+    format?: OutputFormat;
+    provider?: string;
+    model?: string;
+    performanceMode?: PerformanceMode;
+    parallelProcessing?: boolean;
+    multimodal?: boolean;
+    autoFallback?: boolean;
+}
+
+/** Copy the model and boolean/mode "last used" values onto the preferences (only those given). */
+function applyLastUsedFlags(preferences: UserPreferences, settings: LastUsedSettings): void {
+    if (settings.model) preferences.lastModel = settings.model;
+    if (settings.performanceMode) preferences.lastPerformanceMode = settings.performanceMode;
+    if (settings.parallelProcessing !== undefined) preferences.lastParallelProcessing = settings.parallelProcessing;
+    if (settings.multimodal !== undefined) preferences.lastMultimodal = settings.multimodal;
+    if (settings.autoFallback !== undefined) preferences.lastAutoFallback = settings.autoFallback;
+}
+
 export class UserPreferencesService {
     private static readonly STORAGE_KEY = 'yt-clipper-user-preferences';
+
+    /** The vault's slice of localStorage; until one is given, preferences read as defaults and are not kept. */
+    private static storage: PreferenceStorage | undefined;
+
+    /** Keep preferences per vault, through `App#loadLocalStorage` / `App#saveLocalStorage`. */
+    static useStorage(storage: PreferenceStorage): void {
+        this.storage = storage;
+    }
     private static readonly DEFAULT_PREFERENCES: UserPreferences = {
         formatUsage: {
             'executive-summary': 0,
@@ -66,34 +98,36 @@ export class UserPreferencesService {
         providerUsage: {},
     };
 
+    /** Fold renamed format names into their current keys and fill in defaults. */
+    private static migratePreferences(parsed: StoredPreferences): UserPreferences {
+        const migratedFormatUsage: Record<string, number> = {};
+        for (const [key, value] of Object.entries(parsed.formatUsage ?? {})) {
+            // Unknown keys pass through untouched — dropping them used
+            // to silently reset usage counts for any format name this
+            // version's map did not know about.
+            const newKey = migrateFormatName(key) ?? key;
+            migratedFormatUsage[newKey] = (migratedFormatUsage[newKey] ?? 0) + (value as number);
+        }
+        // Also migrate lastFormat if needed
+        const lastFormat = parsed.lastFormat ? (migrateFormatName(parsed.lastFormat) ?? parsed.lastFormat) : undefined;
+        return {
+            ...this.DEFAULT_PREFERENCES,
+            ...(parsed as Partial<UserPreferences>),
+            formatUsage: migratedFormatUsage,
+            ...(lastFormat ? { lastFormat: lastFormat as OutputFormat } : {}),
+        };
+    }
+
     /**
      * Load user preferences from storage
      */
     static loadPreferences(): UserPreferences {
         try {
-            const stored = localStorage.getItem(this.STORAGE_KEY);
-            if (stored) {
-                const parsed = JSON.parse(stored) as StoredPreferences;
-                // Migrate old format names to new ones
-                const formatUsage = parsed.formatUsage ?? {};
-                const migratedFormatUsage: Record<string, number> = {};
-                for (const [key, value] of Object.entries(formatUsage)) {
-                    // Unknown keys pass through untouched — dropping them used
-                    // to silently reset usage counts for any format name this
-                    // version's map did not know about.
-                    const newKey = migrateFormatName(key) ?? key;
-                    migratedFormatUsage[newKey] = (migratedFormatUsage[newKey] ?? 0) + (value as number);
-                }
-                // Also migrate lastFormat if needed
-                const lastFormat = parsed.lastFormat
-                    ? (migrateFormatName(parsed.lastFormat) ?? parsed.lastFormat)
-                    : undefined;
-                return {
-                    ...this.DEFAULT_PREFERENCES,
-                    ...(parsed as Partial<UserPreferences>),
-                    formatUsage: migratedFormatUsage,
-                    ...(lastFormat ? { lastFormat: lastFormat as OutputFormat } : {}),
-                };
+            const stored: unknown = this.storage?.loadLocalStorage(this.STORAGE_KEY);
+            if (stored !== null && stored !== undefined) {
+                return this.migratePreferences(
+                    (typeof stored === 'string' ? JSON.parse(stored) : stored) as StoredPreferences,
+                );
             }
         } catch (error) {
             logger.warn(
@@ -109,7 +143,7 @@ export class UserPreferencesService {
      */
     static savePreferences(preferences: UserPreferences): void {
         try {
-            localStorage.setItem(this.STORAGE_KEY, JSON.stringify(preferences));
+            this.storage?.saveLocalStorage(this.STORAGE_KEY, preferences);
         } catch (error) {
             logger.warn(
                 `User preferences could not be saved: ${error instanceof Error ? error.message : String(error)}`,
@@ -138,15 +172,7 @@ export class UserPreferencesService {
     /**
      * Update last used settings
      */
-    static updateLastUsed(settings: {
-        format?: OutputFormat;
-        provider?: string;
-        model?: string;
-        performanceMode?: PerformanceMode;
-        parallelProcessing?: boolean;
-        multimodal?: boolean;
-        autoFallback?: boolean;
-    }): void {
+    static updateLastUsed(settings: LastUsedSettings): void {
         const preferences = this.loadPreferences();
 
         if (settings.format) {
@@ -161,11 +187,7 @@ export class UserPreferencesService {
             preferences.providerUsage[settings.provider] = (preferences.providerUsage[settings.provider] ?? 0) + 1;
         }
 
-        if (settings.model) preferences.lastModel = settings.model;
-        if (settings.performanceMode) preferences.lastPerformanceMode = settings.performanceMode;
-        if (settings.parallelProcessing !== undefined) preferences.lastParallelProcessing = settings.parallelProcessing;
-        if (settings.multimodal !== undefined) preferences.lastMultimodal = settings.multimodal;
-        if (settings.autoFallback !== undefined) preferences.lastAutoFallback = settings.autoFallback;
+        applyLastUsedFlags(preferences, settings);
 
         this.savePreferences(preferences);
     }

@@ -55,13 +55,7 @@ export function parseTimestampedTranscript(text: string, durationSeconds?: numbe
 
     for (const rawLine of text.split(/\r?\n/)) {
         if (OPENING_CODE_FENCE.test(rawLine) || !rawLine.trim()) continue;
-        const previous = segments.at(-1);
-        const line = readLine(rawLine);
-        if (line.start !== undefined && isPlausibleStart(line.start, previous, knownDuration)) {
-            if (line.words) segments.push({ start: line.start, duration: 0, text: line.words });
-        } else if (previous && line.words) {
-            previous.text = `${previous.text} ${line.words}`;
-        }
+        appendLine(segments, rawLine, knownDuration);
     }
 
     segments.forEach((segment, index) => {
@@ -69,6 +63,17 @@ export function parseTimestampedTranscript(text: string, durationSeconds?: numbe
         segment.duration = Math.max(0, end - segment.start);
     });
     return segments;
+}
+
+/** Start a new segment at a trusted timestamp, or continue the previous one. */
+function appendLine(segments: TranscriptSegment[], rawLine: string, knownDuration?: number): void {
+    const previous = segments.at(-1);
+    const line = readLine(rawLine);
+    if (line.start !== undefined && isPlausibleStart(line.start, previous, knownDuration)) {
+        if (line.words) segments.push({ start: line.start, duration: 0, text: line.words });
+    } else if (previous && line.words) {
+        previous.text = `${previous.text} ${line.words}`;
+    }
 }
 
 /** A line's timestamp (if it has one) and its words, with the timestamp removed. */

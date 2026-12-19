@@ -1,8 +1,24 @@
-import { VideoData, OutputFormat, PerformanceMode, TranscriptSegment, TranscriptSource } from '../types';
+import { VideoData, OutputFormat, PerformanceMode, TranscriptSegment } from '../types';
 import { ValidationUtils } from '../validation';
 import { FORMAT_TEMPLATES, FORMAT_META } from '../templates/format-templates';
 import { FORMAT_CONFIG, FormatConfig } from '../templates/format-config';
 import { escapeYamlScalar, generateFrontmatter, generateVideoIframe } from '../templates';
+import type { NoteContext } from './note-context';
+import {
+    buildMinuteMarkedTranscript,
+    buildTimestampedSection,
+    formatTimestamp,
+    sanitizeInlineText,
+    stripStartPosition,
+} from './timestamp-links';
+
+export {
+    buildMinuteMarkedTranscript,
+    buildTimestampedSection,
+    formatTimestamp,
+    stripStartPosition,
+    withTimestampParam,
+} from './timestamp-links';
 
 /**
  * Optimized prompt generation service for AI processing
@@ -82,129 +98,6 @@ const DEFAULTS = {
     MODEL: 'unknown',
 } as const;
 
-// ============ TIMESTAMP HELPERS ============
-
-/**
- * Format seconds as a clickable timestamp label: MM:SS, switching to HH:MM:SS
- * once the video passes one hour. Invalid input collapses to 00:00.
- */
-export const formatTimestamp = (seconds: number): string => {
-    const total = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
-    const hours = Math.floor(total / 3600);
-    const minutes = Math.floor((total % 3600) / 60);
-    const secs = total % 60;
-    const two = (n: number) => String(n).padStart(2, '0');
-    return hours > 0 ? `${hours}:${two(minutes)}:${two(secs)}` : `${two(minutes)}:${two(secs)}`;
-};
-
-/** Query parameters YouTube reads as a start position. */
-const START_POSITION_PARAMS = ['t', 'start', 'time_continue'];
-
-/**
- * Remove any start-position parameter (`t`, `start`, `time_continue`, `#t=`) from
- * a video URL. The incoming URL often carries one — a share link, or the browser
- * extension's playback position — and a deep link built on top of it would read
- * `…&t=90&t=125`, where YouTube honours the FIRST `t`: every citation would jump
- * to the same moment. Unparseable input is returned unchanged.
- */
-export const stripStartPosition = (videoUrl: string): string => {
-    try {
-        const url = new URL(videoUrl);
-        START_POSITION_PARAMS.forEach(param => url.searchParams.delete(param));
-        if (/^#t=/i.test(url.hash)) url.hash = '';
-        return url.toString();
-    } catch {
-        return videoUrl;
-    }
-};
-
-/**
- * Append a `t=<seconds>` deep link to a YouTube URL, replacing any start position
- * it already carries and coping with URLs that have no query string yet
- * (`youtu.be/<id>`).
- */
-export const withTimestampParam = (videoUrl: string, seconds: number): string => {
-    const base = stripStartPosition(videoUrl);
-    return `${base}${base.includes('?') ? '&' : '?'}t=${Math.max(0, Math.floor(seconds))}`;
-};
-
-/**
- * Strip line breaks and control characters from a value interpolated into a
- * markdown body line, so a hostile URL / provider string cannot break the note
- * out of its section or forge extra lines.
- */
-const sanitizeInlineText = (value: string): string =>
-    String(value ?? '')
-        // eslint-disable-next-line no-control-regex -- stripping control characters is the point
-        .replace(/[\u0000-\u001f\u007f]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-
-/**
- * Escape markdown link syntax in caption text so a transcript line cannot
- * forge a link or a heading inside the generated note.
- */
-const escapeMarkdownText = (value: string): string =>
-    sanitizeInlineText(value)
-        .replace(/([[\]])/g, '\\$1')
-        .replace(/^(\s*)(#{1,6}\s)/, '$1\\$2');
-
-/**
- * Build the deterministic `## Timestamped Transcript` section from caption
- * segments. Used for the complete-transcription format, where the index must
- * be exact rather than model-reconstructed.
- */
-export const buildTimestampedSection = (videoUrl: string, segments: TranscriptSegment[]): string => {
-    const lines = segments
-        .filter(segment => segment && typeof segment.start === 'number')
-        .map(segment => {
-            const start = Math.max(0, Math.floor(segment.start));
-            return `- [${formatTimestamp(start)}](${withTimestampParam(videoUrl, start)}) ${escapeMarkdownText(
-                segment.text,
-            )}`;
-        });
-
-    if (lines.length === 0) return '';
-
-    return `\n## Timestamped Transcript\n\n${lines.join('\n')}\n`;
-};
-
-/**
- * Render the transcript from caption segments with an inline `[MM:SS]` marker
- * at each minute boundary: every new minute opens with a marker and the
- * captions inside that minute are joined with spaces.
- *
- * The timestamp-links instruction tells the model to use ONLY the times
- * supplied with the transcript, so the times have to actually be there — a
- * plain-text transcript gives it nothing to cite. One marker per minute (not
- * per caption) bounds the marker count to the video's minute count while
- * keeping every caption's text content intact.
- *
- * Caption text is flattened to a single line so a caption cannot break the
- * marker layout or forge a heading of its own.
- */
-export const buildMinuteMarkedTranscript = (segments: TranscriptSegment[]): string => {
-    const lines: string[][] = [];
-    let currentMinute = Number.NaN;
-
-    for (const segment of segments ?? []) {
-        if (!segment || !Number.isFinite(segment.start)) continue;
-        const text = sanitizeInlineText(segment.text);
-        if (!text) continue;
-
-        const start = Math.max(0, Math.floor(segment.start));
-        const minute = Math.floor(start / 60);
-        if (minute === currentMinute) {
-            lines[lines.length - 1]?.push(text);
-            continue;
-        }
-        currentMinute = minute;
-        lines.push([`[${formatTimestamp(start)}]`, text]);
-    }
-
-    return lines.map(parts => parts.join(' ')).join('\n');
-};
-
 // ============ SHARED PROMPT BLOCKS ============
 
 /**
@@ -283,6 +176,8 @@ interface FullPromptContext {
  * - Pre-compiled regex patterns for performance
  * - Readonly template constants for better optimization
  */
+export type { NoteContext };
+
 export class AIPromptService {
     /**
      * The "No timestamps." clause baked into every format template's
@@ -574,11 +469,7 @@ export class AIPromptService {
         provider: string,
         model: string,
         format?: OutputFormat,
-        videoData?: VideoData,
-        videoUrl?: string,
-        segments?: TranscriptSegment[],
-        /** Recorded as `transcript_source` so a note says what it was built from. */
-        transcriptSource?: TranscriptSource,
+        context: NoteContext = {},
     ): string {
         if (!content) return content;
 
@@ -593,52 +484,83 @@ export class AIPromptService {
 
         // The body is model output — untrusted by definition.
         updatedContent = this.sanitizeGeneratedBody(updatedContent);
+        updatedContent = this.applyNoteHeader(updatedContent, format, context, providerValue, modelValue);
+        updatedContent = this.appendNoteSections(updatedContent, format, context, providerValue, modelValue);
 
-        // Deterministic note header: frontmatter + embed (+ thumbnail for
-        // long-form formats). Skipped when the content already carries
-        // frontmatter — then only the ai_* values below are corrected in place.
-        if (format && videoData && videoUrl && !this.hasFrontMatter(updatedContent)) {
-            const header = this.buildNoteHeader(format, videoData, videoUrl, providerValue, modelValue);
-            updatedContent = `${header}\n\n${updatedContent.trimStart()}`;
+        // Validate format structure (remove duplicate iframes, check sections)
+        return format ? this.validateFormatStructure(updatedContent, format) : updatedContent;
+    }
+
+    /**
+     * Deterministic note header (frontmatter + embed, thumbnail for long-form
+     * formats), skipped when the content already carries frontmatter. Then the
+     * ai_* / transcript_source safety net corrects values in place, which also
+     * repairs custom-prompt outputs that made their own frontmatter.
+     */
+    private applyNoteHeader(
+        body: string,
+        format: OutputFormat | undefined,
+        context: NoteContext,
+        provider: string,
+        model: string,
+    ): string {
+        const { videoData, videoUrl, transcriptSource } = context;
+        let updated = body;
+        if (format && videoData && videoUrl && !this.hasFrontMatter(updated)) {
+            const header = this.buildNoteHeader(format, videoData, videoUrl, provider, model);
+            updated = `${header}\n\n${updated.trimStart()}`;
         }
-
-        // Frontmatter safety net (also repairs custom-prompt outputs that made
-        // their own frontmatter).
-        updatedContent = this.ensureFrontMatterValue(updatedContent, 'ai_provider', providerValue);
-        updatedContent = this.ensureFrontMatterValue(updatedContent, 'ai_model', modelValue);
+        updated = this.ensureFrontMatterValue(updated, 'ai_provider', provider);
+        updated = this.ensureFrontMatterValue(updated, 'ai_model', model);
         if (transcriptSource) {
-            updatedContent = this.ensureFrontMatterValue(updatedContent, 'transcript_source', transcriptSource);
+            updated = this.ensureFrontMatterValue(updated, 'transcript_source', transcriptSource);
         }
+        return updated;
+    }
 
-        // Append Resources section ONLY if the format doesn't already have one
-        // (either from its template or from the model's own output).
-        if (videoUrl && format) {
-            const config = FORMAT_CONFIG[format];
-            if (!config?.hasBuiltInResources && !AIPromptService.RESOURCES_HEADING_PATTERN.test(updatedContent)) {
-                updatedContent = this.appendResourcesSection(updatedContent, videoUrl, providerValue, modelValue);
-            }
-        }
+    /**
+     * Append the Resources section ONLY if the format doesn't already have one
+     * (either from its template or from the model's own output).
+     */
+    private appendResourcesIfMissing(
+        body: string,
+        format: OutputFormat,
+        videoUrl: string | undefined,
+        provider: string,
+        model: string,
+    ): string {
+        if (!videoUrl || FORMAT_CONFIG[format]?.hasBuiltInResources) return body;
+        if (AIPromptService.RESOURCES_HEADING_PATTERN.test(body)) return body;
+        return this.appendResourcesSection(body, videoUrl, provider, model);
+    }
+
+    /** Resources, Source attribution and the timestamp index — the sections the model is never trusted with. */
+    private appendNoteSections(
+        body: string,
+        format: OutputFormat | undefined,
+        context: NoteContext,
+        provider: string,
+        model: string,
+    ): string {
+        const { videoUrl, segments } = context;
+        let updated = body;
+
+        if (format) updated = this.appendResourcesIfMissing(updated, format, videoUrl, provider, model);
 
         // Deterministic Source attribution — appended before the timestamp
         // index so the index lands directly above it. A Source section the
         // model (or a custom prompt) already wrote is left alone: not
         // duplicated, not deleted.
-        if (videoUrl && !AIPromptService.SOURCE_HEADING_PATTERN.test(updatedContent)) {
-            updatedContent = this.appendSourceSection(updatedContent, videoUrl, providerValue, modelValue);
+        if (videoUrl && !AIPromptService.SOURCE_HEADING_PATTERN.test(updated)) {
+            updated = this.appendSourceSection(updated, videoUrl, provider, model);
         }
 
         // Deterministic timestamp index for full transcriptions — built here, from
         // the real caption timings, rather than trusting the model to recall them.
         if (format === 'complete-transcription' && videoUrl && segments?.length) {
-            updatedContent = this.insertTimestampedSection(updatedContent, videoUrl, segments);
+            updated = this.insertTimestampedSection(updated, videoUrl, segments);
         }
-
-        // Validate format structure (remove duplicate iframes, check sections)
-        if (format) {
-            updatedContent = this.validateFormatStructure(updatedContent, format);
-        }
-
-        return updatedContent;
+        return updated;
     }
 
     /**
@@ -654,7 +576,15 @@ export class AIPromptService {
         model: string,
     ): string {
         const videoId = ValidationUtils.extractVideoId(videoUrl) ?? DEFAULTS.VIDEO_ID;
-        const frontmatter = generateFrontmatter(videoData.title, videoUrl, videoId, format, provider, model, videoData);
+        const frontmatter = generateFrontmatter({
+            title: videoData.title,
+            source: videoUrl,
+            videoId,
+            format,
+            provider,
+            model,
+            videoData,
+        });
         let header = `${frontmatter}\n\n${generateVideoIframe(videoId, videoData.title)}`;
 
         // The thumbnail URL is remote-controlled: flatten it so it cannot break
@@ -800,8 +730,8 @@ export class AIPromptService {
 
         while ((match = chapterPattern.exec(description)) !== null) {
             const hours = match[1] ? parseInt(match[1]) : 0;
-            const minutes = parseInt(match[2]!);
-            const seconds = parseInt(match[3]!);
+            const minutes = parseInt(match[2] ?? '0');
+            const seconds = parseInt(match[3] ?? '0');
             const title = (match[4] ?? '').trim();
             const formatted =
                 hours > 0

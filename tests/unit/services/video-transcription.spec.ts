@@ -343,30 +343,22 @@ describe('transcript_source in the note', () => {
     const url = `https://www.youtube.com/watch?v=${VIDEO_ID}`;
 
     it('records where the transcript came from in the frontmatter', () => {
-        const note = new AIPromptService().processAIResponse(
-            '# Summary\n\nBody.',
-            'Groq',
-            'm',
-            'executive-summary',
+        const note = new AIPromptService().processAIResponse('# Summary\n\nBody.', 'Groq', 'm', 'executive-summary', {
             videoData,
-            url,
-            undefined,
-            'gemini',
-        );
+            videoUrl: url,
+            segments: undefined,
+            transcriptSource: 'gemini',
+        });
 
         const frontmatter = note.split(/\n---\n/)[0] ?? '';
         expect(frontmatter).toContain('transcript_source: "gemini"');
     });
 
     it('adds nothing when the source is unknown', () => {
-        const note = new AIPromptService().processAIResponse(
-            '# Summary',
-            'Groq',
-            'm',
-            'executive-summary',
+        const note = new AIPromptService().processAIResponse('# Summary', 'Groq', 'm', 'executive-summary', {
             videoData,
-            url,
-        );
+            videoUrl: url,
+        });
 
         expect(note).not.toContain('transcript_source');
     });

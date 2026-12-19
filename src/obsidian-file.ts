@@ -129,7 +129,7 @@ export class ObsidianFileService {
      * Wait for file creation to complete
      */
     private async waitForFileCreation(): Promise<void> {
-        return new Promise(resolve => setTimeout(resolve, TIMEOUTS.FILE_CREATION_WAIT));
+        return new Promise(resolve => window.setTimeout(resolve, TIMEOUTS.FILE_CREATION_WAIT));
     }
 
     /**

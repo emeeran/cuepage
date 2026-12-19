@@ -238,32 +238,36 @@ export function extractCaptionTracks(playerResponse: unknown): CaptionTrack[] {
     });
 }
 
+/** Apply `transform` to a value only when it is a string. */
+function mapString<T>(value: unknown, transform: (text: string) => T): T | undefined {
+    return typeof value === 'string' ? transform(value) : undefined;
+}
+
+/** Drop undefined entries so absent details stay absent rather than present-but-undefined. */
+function withoutUndefined<T extends object>(candidate: { [K in keyof T]?: T[K] | undefined }): T {
+    return Object.fromEntries(Object.entries(candidate).filter(([, value]) => value !== undefined)) as T;
+}
+
+/** `lengthSeconds` arrives as a string; undefined when absent or not a number. */
+function parseLengthSeconds(value: unknown): number | undefined {
+    if (typeof value !== 'string') return undefined;
+    const seconds = parseInt(value, 10);
+    return Number.isNaN(seconds) ? undefined : seconds;
+}
+
 /** Extract supplementary metadata (description, duration, publish date) from a player response. */
 export function extractVideoDetails(playerResponse: unknown): VideoPageDetails {
-    const details: VideoPageDetails = {};
-
     const response = asPlayerResponse(playerResponse);
     const videoDetails = response?.videoDetails;
-    const microformat = response?.microformat?.playerMicroformatRenderer;
+    const publishDate = response?.microformat?.playerMicroformatRenderer?.publishDate;
 
-    if (typeof videoDetails?.shortDescription === 'string') {
-        details.description = decodeEntities(videoDetails.shortDescription);
-    }
-    if (typeof videoDetails?.lengthSeconds === 'string') {
-        const seconds = parseInt(videoDetails.lengthSeconds, 10);
-        if (!Number.isNaN(seconds)) details.duration = seconds;
-    }
-    if (typeof videoDetails?.title === 'string') {
-        details.title = videoDetails.title;
-    }
-    if (typeof videoDetails?.author === 'string') {
-        details.channelName = videoDetails.author;
-    }
-    if (typeof microformat?.publishDate === 'string') {
-        details.publishedAt = microformat.publishDate.split('T')[0];
-    }
-
-    return details;
+    return withoutUndefined<VideoPageDetails>({
+        description: mapString(videoDetails?.shortDescription, decodeEntities),
+        duration: parseLengthSeconds(videoDetails?.lengthSeconds),
+        title: mapString(videoDetails?.title, value => value),
+        channelName: mapString(videoDetails?.author, value => value),
+        publishedAt: mapString(publishDate, value => value.split('T')[0]),
+    });
 }
 
 /** Pick the best caption track given an optional preferred language. */
@@ -342,10 +346,10 @@ export class RequestTimedOutError extends Error {
  * oEmbed fetch races the same deadline.
  */
 export async function withTimeout<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
     let onAbort: (() => void) | undefined;
     const deadline = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new RequestTimedOutError(ms)), ms);
+        timer = window.setTimeout(() => reject(new RequestTimedOutError(ms)), ms);
         if (signal) {
             if (signal.aborted) {
                 reject(new RequestAbortedError());
@@ -361,7 +365,7 @@ export async function withTimeout<T>(promise: Promise<T>, ms: number, signal?: A
     try {
         return await Promise.race([promise, deadline]);
     } finally {
-        if (timer) clearTimeout(timer);
+        if (timer) window.clearTimeout(timer);
         if (onAbort) signal?.removeEventListener('abort', onAbort);
     }
 }

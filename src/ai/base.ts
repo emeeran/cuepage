@@ -12,6 +12,7 @@ import {
     sanitizeRemoteMessage,
 } from './error-utils';
 import type { JsonObject } from '../types/api-responses';
+import { httpRequest, type HttpRequest, type HttpResponse } from '../services/http';
 
 /**
  * Base AI provider interface and abstract implementation
@@ -110,7 +111,7 @@ export abstract class BaseAIProvider implements AIProvider {
     /**
      * Safely parse JSON response without throwing
      */
-    protected async safeJsonParse(response: Response): Promise<JsonObject | null> {
+    protected async safeJsonParse(response: HttpResponse): Promise<JsonObject | null> {
         try {
             return (await response.json()) as JsonObject;
         } catch {
@@ -137,13 +138,13 @@ export abstract class BaseAIProvider implements AIProvider {
      */
     protected async fetchGeneration(
         url: string,
-        init: RequestInit,
+        init: HttpRequest,
         options?: AIRequestOptions,
         timeoutMsOverride?: number,
-    ): Promise<Response> {
+    ): Promise<HttpResponse> {
         const timeoutMs = timeoutMsOverride ?? this.requestTimeoutMs;
         try {
-            return await fetch(url, {
+            return await httpRequest(url, {
                 ...init,
                 signal: createAbortSignal({ timeoutMs, signal: options?.signal }),
             });
@@ -180,15 +181,14 @@ export abstract class BaseAIProvider implements AIProvider {
      */
     protected async fetchWithTimeout(
         url: string,
-        init: RequestInit,
+        init: HttpRequest,
         context: string,
         timeoutMs = MODEL_LIST_TIMEOUT_MS,
-    ): Promise<Response> {
+    ): Promise<HttpResponse> {
         try {
-            // `RequestInit.signal` may be null in the DOM typings — normalize it.
-            return await fetch(url, {
+            return await httpRequest(url, {
                 ...init,
-                signal: createAbortSignal({ timeoutMs, signal: init.signal ?? undefined }),
+                signal: createAbortSignal({ timeoutMs, signal: init.signal }),
             });
         } catch (error) {
             const reason = isTimeoutAbort(error)
@@ -216,7 +216,7 @@ export abstract class BaseAIProvider implements AIProvider {
      * throws. A no-op for an OK response, so callers can simply
      * `await this.handleAPIError(response)` after every request.
      */
-    protected async handleAPIError(response: Response): Promise<void> {
+    protected async handleAPIError(response: HttpResponse): Promise<void> {
         if (response.ok) return;
         const body = await this.safeJsonParse(response);
         throw new Error(
@@ -300,7 +300,7 @@ export abstract class BaseAIProvider implements AIProvider {
      */
     protected async fetchModelIds(
         url: string,
-        init: RequestInit,
+        init: HttpRequest,
         context: string,
         pick: (data: JsonObject) => Array<string | undefined>,
     ): Promise<string[]> {

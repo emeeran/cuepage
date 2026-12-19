@@ -10,6 +10,33 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **AI requests go through Obsidian's `requestUrl`** instead of `fetch`, as the plugin guidelines ask.
+  This also covers the settings tab's "Test key" buttons, which now time out after 15 s.
+  `requestUrl` takes no abort signal, so a cancel or timeout rejects the run at once and drops
+  the late reply. A run that was already cancelled sends nothing.
+- **Preferences are kept per vault** through `App#loadLocalStorage`/`saveLocalStorage`. This
+  covers the window's theme and last format, and which settings sections are open. Choices saved
+  by 2.3.0 reset once. `minAppVersion` is now 1.8.7, the first release with that API.
+- **Pop-out windows:** timers use `window.setTimeout` and DOM access uses `activeDocument`.
+- **Copy error** uses only the Clipboard API; the deprecated `execCommand` fallback is gone.
+- **Sliders:** before Obsidian 1.16 the settings sliders show their value next to them; 1.16+
+  shows it inline itself.
+- **Internals split up to meet the lint budgets** (functions ≤ 50 lines and complexity ≤ 10,
+  files ≤ 500 lines), with no change in behaviour or markup:
+    - the processing pipeline moved from `main.ts` to `src/pipeline/`;
+    - the settings tab is in `src/settings/`;
+    - the main window is in section modules next to `youtube-url-modal.ts`.
+
+    Lint now reports one warning: the settings tab does not provide Obsidian 1.13's
+    `getSettingDefinitions()`. That is deliberate, because providing it would replace the custom
+    settings page.
+
+### Fixed
+
+- The settings menu's outside-click listener is now added and removed on the same document.
+
 ## [2.3.0] - 2026-12-19
 
 First release prepared for Obsidian's community plugin directory.
